@@ -651,6 +651,55 @@ def venv_exists(venv_dir: str = None) -> bool:
 # ---------------------------------------------------------------------------
 
 
+def _ensure_qgis_pyproj_data() -> None:
+    """Make sure the pyproj that ships with QGIS finds the PROJ data.
+
+    Nothing is changed when pyproj already has a valid data directory,
+    which is the normal case. Some QGIS builds (QGIS.app on macOS) rely
+    on the application to tell PROJ where proj.db is, and pyproj then
+    raises DataDirError on the first CRS. In that case the search paths
+    QGIS itself uses for PROJ are handed to pyproj.
+    """
+    try:
+        from pyproj import datadir
+    except Exception:
+        return
+    try:
+        datadir.get_data_dir()
+        return
+    except Exception:
+        pass
+    candidates: List[str] = []
+    try:
+        from qgis.core import QgsProjUtils
+
+        candidates += [str(p) for p in QgsProjUtils.searchPaths()]
+    except Exception:
+        pass
+    for var in ("PROJ_DATA", "PROJ_LIB"):
+        candidates += [p for p in os.environ.get(var, "").split(os.pathsep) if p]
+    bases = [sys.prefix, os.path.join(sys.prefix, "..")]
+    if sys.executable:
+        exe_dir = os.path.dirname(sys.executable)
+        bases += [exe_dir, os.path.join(exe_dir, "..")]
+    for base in bases:
+        candidates += [
+            os.path.join(base, "share", "proj"),
+            os.path.join(base, "Resources", "proj"),
+            os.path.join(base, "Resources", "qgis", "proj"),
+        ]
+    for c in candidates:
+        c = os.path.normpath(c)
+        if os.path.isfile(os.path.join(c, "proj.db")):
+            try:
+                datadir.set_data_dir(c)
+                _log(f"pyproj had no PROJ data directory; using {c}", Qgis.Info)
+            except Exception as exc:
+                _log(f"Could not set pyproj data dir ({c}): {exc}", Qgis.Warning)
+            return
+    _log("pyproj has no PROJ data directory and none was found in QGIS", Qgis.Warning)
+
+
 def _fix_proj_data(site_packages: str) -> None:
     """Point a pyproj that QMaxent installed at its own PROJ data.
 
@@ -670,6 +719,8 @@ def _fix_proj_data(site_packages: str) -> None:
                 _log(f"Set pyproj.datadir={candidate}", Qgis.Info)
             except Exception as exc:
                 _log(f"Could not set pyproj data dir ({candidate}): {exc}", Qgis.Warning)
+    else:
+        _ensure_qgis_pyproj_data()
     for candidate in [
         os.path.join(site_packages, "rasterio", "gdal_data"),
         os.path.join(site_packages, "pyogrio", "gdal_data"),
