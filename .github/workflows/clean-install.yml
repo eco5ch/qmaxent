@@ -113,3 +113,74 @@ jobs:
           name: pip-log-ubuntu-24.04
           path: ${{ runner.temp }}/qmaxent_cache/**/pip_install.log
           if-no-files-found: ignore
+
+  macos:
+    name: macOS · QGIS LTR dmg (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the QGIS dmg
+        run: |
+          set -u
+          base="https://qgis.org/downloads/macos/ltr"
+          latest=$(curl -fsL "$base/" | grep -oE 'qgis_ltr_final-[0-9_]+\.dmg' | sort -uV | tail -1 || true)
+          echo "Newest dmg in the listing: ${latest:-<none found>}"
+          urls=()
+          [ -n "${latest:-}" ] && urls+=("$base/$latest")
+          urls+=("$base/qgis_ltr_final-3_44_15.dmg" "https://qgis.org/downloads/macos/qgis-macos-ltr.dmg")
+          ok=0
+          for u in "${urls[@]}"; do
+            echo "Trying $u"
+            if curl -fL --retry 3 --retry-delay 10 -o "$RUNNER_TEMP/qgis.dmg" "$u"; then ok=1; break; fi
+          done
+          [ "$ok" = 1 ] || { echo "Could not download a QGIS dmg"; exit 1; }
+          ls -lh "$RUNNER_TEMP/qgis.dmg"
+
+      - name: Install QGIS.app
+        run: |
+          set -eu
+          yes | hdiutil attach "$RUNNER_TEMP/qgis.dmg" -nobrowse -mountpoint /Volumes/qgisdmg > /dev/null
+          ls /Volumes/qgisdmg
+          app=$(ls -d /Volumes/qgisdmg/*.app | head -1)
+          ditto "$app" "/Applications/$(basename "$app")"
+          hdiutil detach /Volumes/qgisdmg > /dev/null || true
+          ls -d /Applications/QGIS*.app
+          sw_vers
+          uname -m
+
+      - name: Install dependencies and train (inside the QGIS Python)
+        env:
+          QMAXENT_CACHE_DIR: ${{ runner.temp }}/qmaxent_cache
+        run: |
+          set -u
+          APP=$(ls -d /Applications/QGIS*.app | head -1)
+          echo "App: $APP"
+          ls "$APP/Contents/MacOS" | head -60
+          PY="$APP/Contents/MacOS/python"
+          if [ ! -x "$PY" ]; then
+            PY=$(find "$APP/Contents" -maxdepth 5 -type f \( -name python -o -name python3 -o -name 'python3.*' \) -perm +111 | head -1)
+          fi
+          echo "Python: $PY"
+          "$PY" -c "import sys; print(sys.version); print(sys.executable); print(sys.prefix)"
+          if ! "$PY" -c "import qgis.core" 2>/dev/null; then
+            qdir=$(find "$APP/Contents" -maxdepth 9 -type d -path '*/qgis/core' | head -1)
+            echo "qgis package found at: $qdir"
+            export PYTHONPATH="$(dirname "$(dirname "$qdir")")${PYTHONPATH:+:$PYTHONPATH}"
+            export QGIS_PREFIX_PATH="$APP/Contents/MacOS"
+          fi
+          mkdir -p "$QMAXENT_CACHE_DIR"
+          "$PY" tests/clean_machine/check_clean_install.py
+
+      - name: Upload the pip log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pip-log-macos-${{ matrix.runner }}
+          path: ${{ runner.temp }}/qmaxent_cache/**/pip_install.log
+          if-no-files-found: ignore

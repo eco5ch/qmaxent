@@ -2,7 +2,8 @@
 
 Run with the Python that ships with QGIS (Windows:
 ``"C:\\Program Files\\QGIS 3.xx\\bin\\python-qgis.bat" check_clean_install.py``;
-Linux: ``python3 check_clean_install.py``). No QGIS window is opened.
+Linux: ``python3 check_clean_install.py``; macOS: the ``python`` inside
+``QGIS.app/Contents/MacOS``). No QGIS window is opened.
 
 Steps
 1. Install QMaxent's dependencies with the plugin's own installer into
@@ -76,7 +77,7 @@ def main():
     if os.path.isdir(cache) and os.listdir(cache):
         fail(f"the package folder is not empty: {cache}")
 
-    if sys.platform != "win32" and not os.environ.get("DISPLAY"):
+    if sys.platform.startswith("linux") and not os.environ.get("DISPLAY"):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     from qgis.core import Qgis, QgsApplication
 
