@@ -110,12 +110,120 @@ def get_raster_crs(path: str):
 # values like 2.7 between class 2 and class 3).
 
 
-class RasterCRSError(RuntimeError):
-    """A raster's CRS cannot be used for reprojection.
+class RasterInputError(RuntimeError):
+    """The rasters or the output folder cannot be used as given.
 
-    Raised with a user-facing message (file name, reason, fix). Workers
-    show the message as is, without a Python traceback.
+    Raised with a user-facing message (what is wrong, how to fix it).
+    Workers show the message as is, without a Python traceback.
     """
+
+
+class RasterCRSError(RasterInputError):
+    """A raster's CRS cannot be used for reprojection."""
+
+
+def _same_file(a: str, b: str) -> bool:
+    try:
+        return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
+    except OSError:
+        return False
+
+
+def plan_output_paths(raster_paths: list, output_dir: str) -> list:
+    """Output file path for every input raster, in the same order.
+
+    Two rules protect the user's data:
+      * Inputs with the same file name in different folders (bio1.tif
+        from two sources) get different output names (bio1.tif,
+        bio1_2.tif). They used to be written to one file, so the second
+        raster silently replaced the first and the model was fitted
+        with the same layer twice.
+      * An output never has the path of an input. Choosing the folder
+        that holds the originals used to overwrite them.
+    """
+    used = set()
+    out_paths = []
+    for src_path in raster_paths:
+        stem = os.path.splitext(os.path.basename(src_path))[0]
+        name, k = stem, 2
+        while name.lower() in used:
+            name = f"{stem}_{k}"
+            k += 1
+        used.add(name.lower())
+        # GeoTIFF regardless of the input driver.
+        out_paths.append(os.path.join(output_dir, name + ".tif"))
+
+    clashes = [
+        os.path.basename(o) for o in out_paths if any(_same_file(o, i) for i in raster_paths)
+    ]
+    if clashes:
+        raise RasterInputError(
+            "The output folder contains the input rasters ("
+            + ", ".join(clashes[:5])
+            + ("…" if len(clashes) > 5 else "")
+            + "). Writing there would overwrite the originals.\n\n"
+            "Fix: choose a different (empty) output folder."
+        )
+    return out_paths
+
+
+def choose_output_nodata(src):
+    """NoData value and dtype for the harmonized copy of ``src``.
+
+    A raster without a NoData value has no way to mark cells that fall
+    outside its footprint after reprojection; GDAL writes 0 there, and
+    0 is then read as a real measurement. So a NoData value is assigned:
+      float rasters    -9999 (NaN if the data go down to -9999)
+      integer rasters  the lowest value of a signed type / the highest
+                       of an unsigned type when the data do not use it;
+                       otherwise the copy is written as float32 with
+                       -9999
+
+    Returns ``(nodata, dtype, note)``; ``note`` is None when the raster
+    already had a NoData value.
+    """
+    import numpy as np
+
+    dtype = src.dtypes[0]
+    if src.nodata is not None:
+        return src.nodata, dtype, None
+
+    dt = np.dtype(dtype)
+    if dt.kind not in "fiu":
+        return None, dtype, None
+
+    lo, hi = None, None
+    for band in range(1, src.count + 1):
+        for _, window in src.block_windows(band):
+            block = src.read(band, window=window)
+            if block.size == 0:
+                continue
+            if dt.kind == "f":
+                block = block[np.isfinite(block)]
+                if block.size == 0:
+                    continue
+            bmin, bmax = block.min(), block.max()
+            lo = bmin if lo is None else min(lo, bmin)
+            hi = bmax if hi is None else max(hi, bmax)
+
+    name = os.path.basename(src.name)
+    if dt.kind == "f":
+        nodata = -9999.0 if (lo is None or lo > -9999.0) else float("nan")
+        return nodata, dtype, f"{name}: had no NoData value; {nodata} was assigned."
+    info = np.iinfo(dt)
+    candidate = info.min if dt.kind == "i" else info.max
+    if lo is None or (lo > candidate if dt.kind == "i" else hi < candidate):
+        return (
+            int(candidate),
+            dtype,
+            f"{name}: had no NoData value; {int(candidate)} was assigned.",
+        )
+    return (
+        -9999.0,
+        "float32",
+        f"{name}: had no NoData value and uses the full range of {dtype}; "
+        f"written as float32 with NoData -9999.",
+    )
 
 
 def _suggest_epsg(name: str):
@@ -348,6 +456,7 @@ def harmonize_rasters(
     progress_callback=None,
     cancel_check=None,
     crs_overrides: dict = None,
+    notes: list = None,
 ):
     """Reproject, resample, and clip every raster to a common grid.
 
@@ -375,10 +484,19 @@ def harmonize_rasters(
             "Cancel" button on the modal progress dialog actually
             interrupts the work in progress.
 
+        notes: optional list; things the user should see after a
+            successful run are appended to it as dicts (``kind``,
+            ``name``, ``text`` …), for example a NoData value that had
+            to be assigned.
+
     Returns:
         Tuple (new_paths, output_dir). The caller is responsible for
         cleaning up output_dir when the workflow ends; the worker uses
         a try/finally for that.
+
+    Raises:
+        RasterInputError: a problem the user can fix (unusable CRS, no
+            common area, output folder that would overwrite the inputs).
     """
     import os
     import tempfile
@@ -393,6 +511,10 @@ def harmonize_rasters(
         return [], None
     if output_dir is None:
         output_dir = tempfile.mkdtemp(prefix="qmaxent_harmonized_")
+    os.makedirs(output_dir, exist_ok=True)
+    # Decide every output path before anything is written, so a clash
+    # with an input is reported while the originals are still intact.
+    out_paths = plan_output_paths(raster_paths, output_dir)
 
     cat_set = set(categorical_indices or [])
 
@@ -415,7 +537,7 @@ def harmonize_rasters(
     # 2. Compute intersection extent in target CRS.
     bounds = _intersection_bounds_in_crs(info, target_crs)
     if bounds[2] <= bounds[0] or bounds[3] <= bounds[1]:
-        raise RuntimeError(
+        raise RasterInputError(
             f"Rasters have no spatial overlap in the template CRS "
             f"({target_crs}); harmonization aborted. Check that input "
             f"rasters cover a common region."
@@ -457,15 +579,27 @@ def harmonize_rasters(
                 int(((i) / n) * 100),
                 f"Harmonizing {os.path.basename(src_path)} ({i + 1}/{n})",
             )
-        out_path = os.path.join(output_dir, os.path.basename(src_path))
-        # Force GeoTIFF output regardless of input driver — output paths
-        # are temporary and need to be readable by elapid downstream.
-        if not out_path.lower().endswith((".tif", ".tiff")):
-            out_path = os.path.splitext(out_path)[0] + ".tif"
+        out_path = out_paths[i]
 
         resampling = Resampling.nearest if i in cat_set else Resampling.bilinear
 
         with rasterio.open(src_path) as src:
+            # Cells outside the source footprint must be NoData, never 0
+            # (see choose_output_nodata).
+            out_nodata, out_dtype, note = choose_output_nodata(src)
+            if note:
+                QgsMessageLog.logMessage(note, "QMaxent", Qgis.Info)
+                if notes is not None:
+                    # Structured, so the dialog can show it in the UI language.
+                    notes.append(
+                        {
+                            "kind": "nodata_assigned",
+                            "name": os.path.basename(src_path),
+                            "nodata": out_nodata,
+                            "as_float": out_dtype != src.dtypes[0],
+                            "text": note,
+                        }
+                    )
             profile = src.profile.copy()
             profile.update(
                 {
@@ -475,13 +609,11 @@ def harmonize_rasters(
                     "width": width,
                     "height": height,
                     "compress": "lzw",
+                    "dtype": out_dtype,
                 }
             )
-            # Preserve the source raster's NoData value when present;
-            # otherwise rasterio will fill reprojected gaps with 0,
-            # which contaminates the model with spurious zero values.
-            if src.nodata is not None:
-                profile["nodata"] = src.nodata
+            if out_nodata is not None:
+                profile["nodata"] = out_nodata
 
             with rasterio.open(out_path, "w", **profile) as dst:
                 for band_idx in range(1, src.count + 1):
@@ -515,8 +647,10 @@ def harmonize_rasters(
                             destination=rasterio.band(dst, band_idx),
                             src_transform=src.transform,
                             src_crs=src.crs,
+                            src_nodata=src.nodata,
                             dst_transform=dst_transform,
                             dst_crs=target_crs,
+                            dst_nodata=out_nodata,
                             resampling=resampling,
                         )
                     # Carry over the GDAL "thematic" hint and category

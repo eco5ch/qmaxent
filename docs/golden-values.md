@@ -64,3 +64,10 @@ which referenced figures (Fig. 4 panels) need redrawing.
   validation schemes, different background samples (the background
   was not seeded in v0.1.x) and different permutation-importance
   evaluation data, and listed covariates that Lee et al. did not use.
+- v0.2.1 (2026-12): values unchanged. v0.2.1 changes dependency
+  installation, raster harmonization and the folds used by Jackknife,
+  not the model fit. The QMaxent side of experiments 1 and 3 was re-run
+  with the v0.2.0 and the v0.2.1 worker on the same dataset: background
+  sample, training AUC, CV AUC and coefficient files are identical. The
+  maxent.jar values and experiment 2 were carried over (same inputs,
+  same fitting code); the fixture records this under `_provenance`.

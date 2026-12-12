@@ -1,0 +1,115 @@
+name: Clean install
+
+# Installs QGIS on a fresh runner (nothing pre-installed), lets QMaxent
+# install its dependencies into an empty folder, and trains the Bradypus
+# example with the plugin's own worker inside the QGIS Python.
+#
+# Two Windows installers are covered on purpose: one that ships
+# NumPy 1.x and one that ships NumPy 2.x. QMaxent has to work with
+# whichever NumPy QGIS has already loaded.
+on:
+  push:
+    branches: ["**"]
+    tags-ignore: ["**"]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "0 6 * * 1"   # Mondays 06:00 UTC
+  workflow_dispatch:
+
+concurrency:
+  group: clean-install-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Windows · QGIS ${{ matrix.qgis }} standalone installer
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - qgis: "3.44.3"
+            msi: "QGIS-OSGeo4W-3.44.3-1.msi"
+          - qgis: "3.44.15"
+            msi: "QGIS-OSGeo4W-3.44.15-1.msi"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the QGIS installer
+        shell: pwsh
+        run: |
+          $urls = @(
+            "https://qgis.org/downloads/${{ matrix.msi }}",
+            "https://download.osgeo.org/qgis/windows/${{ matrix.msi }}"
+          )
+          $ok = $false
+          foreach ($u in $urls) {
+            Write-Host "Trying $u"
+            curl.exe -fL --retry 3 --retry-delay 10 -o "$env:RUNNER_TEMP\qgis.msi" $u
+            if ($LASTEXITCODE -eq 0) { $ok = $true; break }
+          }
+          if (-not $ok) { throw "Could not download ${{ matrix.msi }}" }
+          "{0:N0} MB" -f ((Get-Item "$env:RUNNER_TEMP\qgis.msi").Length / 1MB)
+
+      - name: Install QGIS
+        shell: pwsh
+        run: |
+          $p = Start-Process msiexec.exe -Wait -PassThru -ArgumentList @(
+            "/i", "`"$env:RUNNER_TEMP\qgis.msi`"", "/qn", "/norestart",
+            "/l*v", "`"$env:RUNNER_TEMP\qgis_install.log`""
+          )
+          if ($p.ExitCode -ne 0) {
+            Get-Content "$env:RUNNER_TEMP\qgis_install.log" -Tail 60
+            throw "msiexec exit code $($p.ExitCode)"
+          }
+          Get-ChildItem "C:\Program Files" -Filter "QGIS*" | Select-Object Name
+
+      - name: Install dependencies and train (inside the QGIS Python)
+        shell: pwsh
+        env:
+          QMAXENT_CACHE_DIR: ${{ runner.temp }}\qmaxent_cache
+        run: |
+          $launcher = Get-ChildItem "C:\Program Files\QGIS*\bin\python-qgis*.bat" |
+            Select-Object -First 1
+          if (-not $launcher) { throw "python-qgis launcher not found" }
+          Write-Host "Using $($launcher.FullName)"
+          New-Item -ItemType Directory -Force -Path $env:QMAXENT_CACHE_DIR | Out-Null
+          & $launcher.FullName tests\clean_machine\check_clean_install.py
+          if ($LASTEXITCODE -ne 0) { throw "check failed with exit code $LASTEXITCODE" }
+
+      - name: Upload the pip log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pip-log-windows-qgis-${{ matrix.qgis }}
+          path: ${{ runner.temp }}\qmaxent_cache\**\pip_install.log
+          if-no-files-found: ignore
+
+  linux:
+    name: Ubuntu 24.04 · system PyQGIS
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the system PyQGIS
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-qgis python3-venv
+
+      - name: Install dependencies and train (inside the system Python)
+        env:
+          QMAXENT_CACHE_DIR: ${{ runner.temp }}/qmaxent_cache
+        run: |
+          mkdir -p "$QMAXENT_CACHE_DIR"
+          /usr/bin/python3 tests/clean_machine/check_clean_install.py
+
+      - name: Upload the pip log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pip-log-ubuntu-24.04
+          path: ${{ runner.temp }}/qmaxent_cache/**/pip_install.log
+          if-no-files-found: ignore

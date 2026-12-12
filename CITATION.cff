@@ -8,7 +8,7 @@ authors:
     email: bhyu@knps.or.kr
     affiliation: Korea National Park Service
     # orcid: "https://orcid.org/0000-0000-0000-0000"  # TODO: fill in
-version: 0.2.0
+version: 0.2.1
 date-released: 2026-10-29
 license: MIT
 repository-code: "https://github.com/osgeokr/qmaxent"
@@ -43,8 +43,9 @@ abstract: >
   variable importance, export of QGIS-resident data to maxent.jar-
   compatible formats (SWD or ESRI ASCII Grid), and stratified priority-
   site selection for post-prediction field surveys — all in one GIS
-  session. Dependencies are isolated in a plugin-private virtual
-  environment that does not affect the host QGIS Python installation.
+  session. Dependencies that QGIS does not already provide are
+  installed into a QMaxent-only folder, so the host QGIS Python
+  installation is not changed.
 # Note: a `preferred-citation:` block pointing at the accompanying
 # manuscript will be added here once that manuscript is accepted for
 # publication. Until then this file cites the software only, which is

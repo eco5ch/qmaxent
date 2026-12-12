@@ -65,14 +65,49 @@ class QMaxentPlugin:
         self._actions.append(example_action)
 
         # ── Auto-open docks ───────────────────────────────────────────────
+        self._open_docks()
+        # At QGIS start, plugins load before QGIS restores the saved
+        # window layout, and that restore hides a dock that was closed
+        # in the previous session. Without dependencies the setup dock
+        # has to be visible, so show the docks again once QGIS is up.
+        try:
+            self.iface.initializationCompleted.connect(self._open_docks)
+            self._init_connected = True
+        except Exception:
+            self._init_connected = False
+
+    def _open_docks(self):
+        """Show the analysis dock, and the setup dock in front of it
+        while the dependencies are not installed."""
+        from .core.venv_manager import get_venv_status
+
+        ready, _ = get_venv_status()
+        self._show_main_dock()
         if not ready:
-            # Dependency missing: show setup dock FIRST and prominently
             self._show_setup_dock()
-            self._show_main_dock()  # main dock behind setup
-        else:
-            self._show_main_dock()
+
+    def _tabify_docks(self):
+        """Keep the two docks as tabs of one panel.
+
+        Stacked one above the other they need more height than a laptop
+        screen has: the QGIS window then grows past the screen edge and
+        the Run button and the status bar are out of reach.
+        """
+        if self._main_dock is None or self._setup_dock is None:
+            return
+        try:
+            if self._main_dock.isFloating() or self._setup_dock.isFloating():
+                return
+            self.iface.mainWindow().tabifyDockWidget(self._main_dock, self._setup_dock)
+        except Exception:
+            pass
 
     def unload(self):
+        if getattr(self, "_init_connected", False):
+            try:
+                self.iface.initializationCompleted.disconnect(self._open_docks)
+            except Exception:
+                pass
         for action in self._actions:
             self.iface.removePluginMenu("QMaxent", action)
         if self._main_dock:
@@ -94,6 +129,7 @@ class QMaxentPlugin:
 
             self._main_dock = QMaxentMainDock(self.iface, self.iface.mainWindow())
             self.iface.addDockWidget(Qt.RightDockWidgetArea, self._main_dock)
+        self._tabify_docks()
         self._main_dock.show()
         self._main_dock.raise_()
 
@@ -103,6 +139,7 @@ class QMaxentPlugin:
 
             self._setup_dock = SetupDockWidget(self.iface.mainWindow())
             self.iface.addDockWidget(Qt.RightDockWidgetArea, self._setup_dock)
+        self._tabify_docks()
         self._setup_dock.show()
         self._setup_dock.raise_()
 

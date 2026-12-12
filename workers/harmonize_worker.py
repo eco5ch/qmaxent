@@ -48,6 +48,9 @@ class HarmonizeWorker(QThread):
         self._template_idx = int(template_idx)
         self._crs_overrides = dict(crs_overrides or {})
         self._cancelled = False
+        # Things the user should know after a successful run (for
+        # example a NoData value that had to be assigned).
+        self.notes = []
 
     def cancel(self):
         """Request a clean stop. Safe to call from the GUI thread."""
@@ -65,6 +68,7 @@ class HarmonizeWorker(QThread):
                 progress_callback=self._on_progress,
                 cancel_check=lambda: self._cancelled,
                 crs_overrides=self._crs_overrides,
+                notes=self.notes,
             )
             if self._cancelled:
                 # cancel_check inside harmonize_rasters raises
@@ -78,9 +82,9 @@ class HarmonizeWorker(QThread):
                 new_paths,
             )
         except RuntimeError as e:
-            from ..bridge.raster_bridge import RasterCRSError
+            from ..bridge.raster_bridge import RasterInputError
 
-            if isinstance(e, RasterCRSError):
+            if isinstance(e, RasterInputError):
                 # Expected, user-fixable input problem: no traceback.
                 self.finished.emit(False, str(e), [])
                 return

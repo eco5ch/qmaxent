@@ -221,7 +221,75 @@ STRINGS: dict[str, str] = {
         "&nbsp;&nbsp;• matplotlib (결과 시각화)<br><br>"
         "예상 용량: 300~500 MB",
     "Install location: ":                   "설치 위치: ",
+    "Two or more raster layers have the same name: {names}":
+        "이름이 같은 래스터 레이어가 둘 이상 있습니다: {names}",
+    "The layer name is used as the variable name, so every "
+    "raster needs its own. Rename one of them in the QGIS Layers "
+    'panel (select it, press F2), then click "Add from project" again.':
+        "레이어 이름이 변수 이름으로 쓰이므로 래스터마다 이름이 달라야 합니다. "
+        "QGIS 레이어 패널에서 하나를 선택하고 F2로 이름을 바꾼 뒤 "
+        "'프로젝트에서 추가'를 다시 눌러 주세요.",
+    "<b>Dependencies:</b><br>"
+    "QMaxent uses the Python packages that come with QGIS and "
+    "installs only the missing ones into its own folder. "
+    "The packages of QGIS are not changed.":
+        "<b>의존성:</b><br>"
+        "QMaxent는 QGIS에 포함된 파이썬 패키지를 그대로 사용하고, "
+        "없는 패키지만 전용 폴더에 설치합니다. "
+        "QGIS의 패키지는 변경하지 않습니다.",
+    "Used from QGIS:":                      "QGIS 내장 패키지 사용:",
+    "Installed by QMaxent (with a few small helper packages):":
+        "QMaxent가 설치 (작은 보조 패키지 몇 개 포함):",
+    "Approximate size: ~150 MB":            "디스크 용량: 약 150 MB",
+    "Approximate size: ~350 MB":            "디스크 용량: 약 350 MB",
+    "Old package folder":                   "이전 버전 패키지 폴더",
+    "Remove old folder...":                 "이전 폴더 삭제...",
+    "A package folder of QMaxent 0.2.0 or earlier is still on "
+    "this computer (about 590 MB). This version does not use it:":
+        "QMaxent 0.2.0 이하 버전의 패키지 폴더가 이 컴퓨터에 남아 있습니다 "
+        "(약 590 MB). 현재 버전은 이 폴더를 사용하지 않습니다:",
+    "Delete the old package folder?\n\n{folders}\n\n"
+    "This version of QMaxent does not need it. If another QGIS "
+    "profile on this computer still runs QMaxent 0.2.0 or earlier, "
+    "that profile will have to install its dependencies again.":
+        "이전 버전 패키지 폴더를 삭제할까요?\n\n{folders}\n\n"
+        "현재 버전의 QMaxent에는 필요하지 않습니다. 이 컴퓨터의 다른 QGIS "
+        "프로필에서 QMaxent 0.2.0 이하 버전을 아직 쓰고 있다면, 그 프로필은 "
+        "의존성을 다시 설치해야 합니다.",
+    "Could not delete:\n{folders}\n\n"
+    "Files in it are still in use by this QGIS session. "
+    "Restart QGIS and try again.":
+        "삭제하지 못했습니다:\n{folders}\n\n"
+        "폴더 안의 파일을 현재 QGIS 세션이 사용 중입니다. "
+        "QGIS를 다시 시작한 뒤 시도해 주세요.",
     "Install / Update Dependencies":        "의존성 설치 / 업데이트",
+    "Installed. Restart QGIS to finish.":   "설치했습니다. QGIS를 다시 시작하면 완료됩니다.",
+    "Checking dependencies...":             "의존성 확인 중...",
+    "Restart QGIS to finish the dependency update.":
+        "QGIS를 다시 시작하면 의존성 업데이트가 완료됩니다.",
+    "Packages from an earlier QMaxent installation are still "
+    "loaded in this QGIS session ({detail}).\n\n"
+    "Please restart QGIS. Nothing else needs to be installed.":
+        "이전 QMaxent 설치본의 패키지가 현재 QGIS 세션에 아직 로드되어 "
+        "있습니다 ({detail}).\n\n"
+        "QGIS를 다시 시작해 주세요. 추가로 설치할 것은 없습니다.",
+    "Dependencies are not installed.":      "의존성이 설치되지 않았습니다.",
+    "QMaxent's dependencies are not installed yet.\n\n"
+    'Open "QMaxent — Dependencies" and click '
+    '"Install / Update Dependencies".':
+        "QMaxent 의존성이 아직 설치되지 않았습니다.\n\n"
+        "'QMaxent — 의존성' 패널에서 '의존성 설치 / 업데이트'를 눌러 주세요.",
+    "A dependency does not load inside QGIS.":
+        "QGIS 안에서 로드되지 않는 의존성이 있습니다.",
+    "A package QMaxent needs does not load inside this QGIS:\n"
+    "{detail}\n\n"
+    'Open "QMaxent — Dependencies" and click '
+    '"Install / Update Dependencies". If the message stays, '
+    "restart QGIS and try again.":
+        "QMaxent에 필요한 패키지가 이 QGIS 안에서 로드되지 않습니다:\n"
+        "{detail}\n\n"
+        "'QMaxent — 의존성' 패널에서 '의존성 설치 / 업데이트'를 눌러 주세요. "
+        "같은 메시지가 계속되면 QGIS를 다시 시작한 뒤 시도해 주세요.",
     "Cancel":                               "취소",
     "Remove Environment":                   "환경 삭제",
     "Starting installation...":             "설치 시작 중...",
@@ -305,7 +373,19 @@ STRINGS: dict[str, str] = {
     "Status: ⚠ Grid mismatch — {dims} differ across "
     "rasters. Click \"Harmonize to Folder…\" to align.":
         "상태: ⚠ 격자 불일치 — 래스터 간 {dims} 차이. "
-        "'Harmonize to Folder…' 클릭으로 정합하세요.",
+        "'폴더에 정합...' 클릭으로 정합하세요.",
+    "Target grid: the first raster in the list ({name}; {crs}, "
+    "resolution {res}). Use ▲ ▼ to put another raster first.":
+        "기준 격자: 목록의 첫 번째 래스터 ({name}; {crs}, 해상도 {res}). "
+        "다른 래스터를 기준으로 하려면 ▲ ▼ 로 맨 위에 올리세요.",
+    "{name}: had no NoData value; {value} was assigned, so "
+    "cells outside the raster are not read as 0.":
+        "{name}: NoData 값이 없어 {value}을(를) 지정했습니다. "
+        "래스터 범위 밖의 셀이 0으로 읽히지 않습니다.",
+    "{name}: had no NoData value and uses the full range "
+    "of its data type; written as float32 with NoData {value}.":
+        "{name}: NoData 값이 없고 자료형의 전체 범위를 사용하고 있어 "
+        "float32로 기록하고 NoData를 {value}(으)로 지정했습니다.",
     "CRS":          "CRS",
     "extent":       "범위",
     "resolution":   "해상도",

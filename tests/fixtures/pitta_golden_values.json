@@ -1,5 +1,5 @@
 {
-  "_about": "Golden values for the maxent.jar v3.4.4 vs QMaxent v0.2.0 comparison reported in the accompanying manuscript (§ 3.3, Table 3, Fig. 4). Produced offline on the Pitta nympha dataset of Lee et al. (2025, GECCO 64:e03939), random_seed=42, with both programs given IDENTICAL presences and background (47 presences, 9,384 background points sampled by QMaxent v0.2.0 and exported in SWD format for maxent.jar). Replaces the v0.1.7 record.",
+  "_about": "Golden values for the maxent.jar v3.4.4 vs QMaxent v0.2.0 comparison reported in the accompanying manuscript (§ 3.3, Table 3, Fig. 4). Produced offline on the Pitta nympha dataset of Lee et al. (2025, GECCO 64:e03939), random_seed=42, with both programs given IDENTICAL presences and background (47 presences, 9,384 background points sampled by QMaxent v0.2.0 and exported in SWD format for maxent.jar). Replaces the v0.1.7 record. Re-verified for v0.2.1, which changes dependency installation, raster harmonization and the folds used by Jackknife but not the model fit (see _provenance).",
   "dataset": {
     "species": "Pitta nympha",
     "study_area": "Geoje-si, South Korea",
@@ -108,7 +108,7 @@
     ]
   },
   "partition_vs_beta": {
-    "_label": "Experiment 3: QMaxent v0.2.0 CV AUC (mean, SD with ddof=1) on the full factorial beta x partition; maxent.jar random 10-fold for reference.",
+    "_label": "Experiment 3: QMaxent CV AUC (v0.2.0, identical in v0.2.1) (mean, SD with ddof=1) on the full factorial beta x partition; maxent.jar random 10-fold for reference.",
     "qmaxent": {
       "beta1_random10": [
         0.805,
@@ -141,9 +141,12 @@
   "_tolerance_rationale": "Training-AUC tolerance is 0.02 and prediction correlation must stay >= 0.85 because elapid's scikit-learn backend applies one regularization strength to all features while maxent.jar regularizes per feature class; on identical inputs the two fits agree closely but not to the third decimal. Rank-agreement minima encode the manuscript's qualitative claims (strong agreement at beta 4 and with Lee et al. 2025).",
   "_provenance": {
     "maxent_jar_version": "3.4.4",
-    "qmaxent_version": "0.2.0",
+    "qmaxent_version": "0.2.1",
+    "values_first_produced_with": "0.2.0",
     "elapid_version": "1.0.3",
     "scripts": "Manuscript supplementary analysis (build_swd.py, exp1_equivalence.py, exp2_lee_protocol.py, exp3_partition_beta.py). Data not redistributed; see docs/golden-values.md.",
-    "regenerated": "2026-10-29"
+    "regenerated": "2026-10-29",
+    "reverified": "2026-12-12",
+    "reverification": "QMaxent side of experiments 1 and 3 (full-data fits at beta 1 and 4; Random 10-fold and Geographic 5-fold at beta 1 and 4) re-run on the same dataset with the plugin worker of v0.2.0 and of v0.2.1: 9,384 background points, training AUC, CV AUC, model coefficients (byte-identical files) and every model-card field are identical between the two versions and equal to the values recorded here. The maxent.jar values and experiment 2 were not re-run: maxent.jar receives the same presences and background, and the fitting code is unchanged."
   }
 }

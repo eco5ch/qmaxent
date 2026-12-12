@@ -19,7 +19,7 @@ from qgis.core import (
     QgsRasterLayer,
 )
 from qgis.gui import QgsMapLayerComboBox
-from qgis.PyQt.QtCore import Qt
+from qgis.PyQt.QtCore import QEvent, QObject, Qt
 from qgis.PyQt.QtGui import QDoubleValidator, QFont, QIntValidator
 from qgis.PyQt.QtWidgets import (
     QCheckBox,
@@ -92,6 +92,24 @@ def _default_output_dir() -> str:
     return d
 
 
+class _WheelGuard(QObject):
+    """Stops the mouse wheel from changing a setting by accident.
+
+    The tabs scroll, and the wheel also steps combo boxes and spin
+    boxes. Scrolling a tab with the pointer over "Cross-validation
+    method" therefore changed the method without the user noticing.
+    With this filter a combo box or spin box reacts to the wheel only
+    after it was clicked (has keyboard focus); otherwise the wheel
+    event is passed on and scrolls the tab.
+    """
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Wheel and not obj.hasFocus():
+            event.ignore()
+            return True
+        return False
+
+
 class QMaxentMainDock(QDockWidget):
     def __init__(self, iface, parent=None):
         super().__init__(tr("QMaxent — Analysis"), parent)
@@ -115,6 +133,13 @@ class QMaxentMainDock(QDockWidget):
         self._results = None
 
         self._build_ui()
+
+        # Combo boxes and spin boxes follow the wheel only when focused.
+        self._wheel_guard = _WheelGuard(self)
+        for cls in (QComboBox, QSpinBox, QDoubleSpinBox):
+            for w in self.findChildren(cls):
+                w.setFocusPolicy(Qt.StrongFocus)
+                w.installEventFilter(self._wheel_guard)
 
         # v0.1.8: keep the ① Data raster list in sync with the project.
         # v0.1.7 kept rows for layers that had left the project (new
@@ -2821,11 +2846,21 @@ class QMaxentMainDock(QDockWidget):
                 mismatches.append(tr("extent"))
             if not result["resolution_uniform"]:
                 mismatches.append(tr("resolution"))
+            first = result["rasters"][0]
             self._consistency_lbl.setText(
                 tr(
                     "Status: ⚠ Grid mismatch — {dims} differ across "
                     'rasters. Click "Harmonize to Folder…" to align.'
                 ).format(dims=", ".join(mismatches))
+                + "\n"
+                + tr(
+                    "Target grid: the first raster in the list ({name}; {crs}, "
+                    "resolution {res}). Use ▲ ▼ to put another raster first."
+                ).format(
+                    name=os.path.basename(first["path"]),
+                    crs=self._short_crs_label(first["crs"]),
+                    res=f"{first['res'][0]:g} × {first['res'][1]:g}",
+                )
             )
             self._consistency_lbl.setStyleSheet("color: #B23A2A;")
             self._harmonize_btn.setVisible(True)
@@ -2951,9 +2986,33 @@ class QMaxentMainDock(QDockWidget):
             mbox.setText(
                 tr("Harmonized {n} raster(s) to:\n{path}").format(n=len(new_paths), path=chosen)
             )
-            mbox.setInformativeText(
-                tr("Replace the unaligned originals in this project with the harmonized versions?")
+            question = tr(
+                "Replace the unaligned originals in this project with the harmonized versions?"
             )
+            lines = []
+            for note in list(getattr(worker, "notes", []) or []):
+                if isinstance(note, dict) and note.get("kind") == "nodata_assigned":
+                    if note.get("as_float"):
+                        lines.append(
+                            tr(
+                                "{name}: had no NoData value and uses the full range "
+                                "of its data type; written as float32 with NoData {value}."
+                            ).format(name=note["name"], value=f"{note['nodata']:g}")
+                        )
+                    else:
+                        lines.append(
+                            tr(
+                                "{name}: had no NoData value; {value} was assigned, so "
+                                "cells outside the raster are not read as 0."
+                            ).format(name=note["name"], value=f"{note['nodata']:g}")
+                        )
+                elif isinstance(note, dict):
+                    lines.append(str(note.get("text", "")))
+                else:
+                    lines.append(str(note))
+            if lines:
+                question = "\n".join(lines) + "\n\n" + question
+            mbox.setInformativeText(question)
             btn_replace = mbox.addButton(tr("Replace"), QMessageBox.AcceptRole)
             mbox.addButton(
                 tr("Add as additional layers"),
@@ -3115,11 +3174,12 @@ class QMaxentMainDock(QDockWidget):
             )
             self.tabs.setCurrentIndex(0)
             return
+        if self._stop_on_duplicate_names(raster_layers, tr("Run Maxent")):
+            return
 
+        if not self._dependencies_ready():
+            return
         try:
-            from ..core.venv_manager import ensure_venv_packages_available
-
-            ensure_venv_packages_available()
             from ..bridge.raster_bridge import layers_to_paths
             from ..bridge.vector_bridge import presence_layer_to_geodataframe
 
@@ -3880,6 +3940,8 @@ class QMaxentMainDock(QDockWidget):
         if not raster_layers:
             QMessageBox.warning(self, "QMaxent", tr("Add at least one environmental raster."))
             return
+        if self._stop_on_duplicate_names(raster_layers, "QMaxent"):
+            return
 
         # Validate output folder.
         output_dir = self._swd_dir_edit.text().strip()
@@ -3888,10 +3950,9 @@ class QMaxentMainDock(QDockWidget):
             return
 
         # Build worker config — same data dependencies as a real run.
+        if not self._dependencies_ready():
+            return
         try:
-            from ..core.venv_manager import ensure_venv_packages_available
-
-            ensure_venv_packages_available()
             from ..bridge.raster_bridge import layers_to_paths
             from ..bridge.vector_bridge import presence_layer_to_geodataframe
 
@@ -4959,6 +5020,98 @@ class QMaxentMainDock(QDockWidget):
     # Utilities
     # =========================================================================
 
+    def _stop_on_duplicate_names(self, raster_layers, title: str) -> bool:
+        """Warn and return True when two predictor layers share a name.
+
+        The layer name is the variable name in the model, the result
+        tables and the exported files, so it has to be unique. Two
+        layers called "bio1" (the same file name from two folders is
+        enough) used to end in a pandas "Reindexing only valid with
+        uniquely valued Index objects" error in the middle of the run.
+        """
+        from ..core.maxent_rules import duplicate_names
+
+        dups = duplicate_names([l.name() for l in raster_layers])
+        if not dups:
+            return False
+        msg = tr("Two or more raster layers have the same name: {names}").format(
+            names=", ".join(dups)
+        )
+        self._set_status(f"⚠ {msg}")
+        QMessageBox.warning(
+            self,
+            title,
+            msg
+            + "\n\n"
+            + tr(
+                "The layer name is used as the variable name, so every "
+                "raster needs its own. Rename one of them in the QGIS Layers "
+                'panel (select it, press F2), then click "Add from project" again.'
+            ),
+        )
+        self.tabs.setCurrentIndex(0)
+        return True
+
+    def _dependencies_ready(self) -> bool:
+        """Check that the packages load inside this QGIS before a task
+        that needs them; explain what to do when they do not.
+
+        Returns True when the task can go on.
+        """
+        from qgis.PyQt.QtWidgets import QApplication
+
+        from ..core import venv_manager as vm
+
+        self._set_status(tr("Checking dependencies..."))
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            QApplication.processEvents()
+            state, detail = vm.check_runtime()
+        except Exception as e:  # never let the check itself stop the UI
+            state, detail = vm.RUNTIME_BROKEN, str(e)
+        finally:
+            QApplication.restoreOverrideCursor()
+        if state == vm.RUNTIME_OK:
+            self._set_status("")
+            return True
+
+        if state == vm.RUNTIME_RESTART:
+            short = tr("Restart QGIS to finish the dependency update.")
+            text = tr(
+                "Packages from an earlier QMaxent installation are still "
+                "loaded in this QGIS session ({detail}).\n\n"
+                "Please restart QGIS. Nothing else needs to be installed."
+            ).format(detail=detail)
+        elif state == vm.RUNTIME_MISSING:
+            short = tr("Dependencies are not installed.")
+            text = tr(
+                "QMaxent's dependencies are not installed yet.\n\n"
+                'Open "QMaxent — Dependencies" and click '
+                '"Install / Update Dependencies".'
+            )
+        else:
+            short = tr("A dependency does not load inside QGIS.")
+            text = tr(
+                "A package QMaxent needs does not load inside this QGIS:\n"
+                "{detail}\n\n"
+                'Open "QMaxent — Dependencies" and click '
+                '"Install / Update Dependencies". If the message stays, '
+                "restart QGIS and try again."
+            ).format(detail=detail)
+        self._set_status(f"⚠ {short}")
+        QMessageBox.warning(self, "QMaxent", text)
+        if state != vm.RUNTIME_RESTART:
+            try:
+                from qgis.utils import plugins
+
+                for plugin in plugins.values():
+                    if getattr(plugin, "_main_dock", None) is self:
+                        plugin._show_setup_dock()
+                        break
+            except Exception:
+                pass
+        return False
+
     def _set_status(self, text: str):
         self._status_lbl.setText(text)
 
@@ -4996,10 +5149,9 @@ class QMaxentMainDock(QDockWidget):
         Allowing the user to skip mapping would silently produce wrong
         predictions when raster ordering differs from training time.
         """
+        if not self._dependencies_ready():
+            return
         try:
-            from ..core.venv_manager import ensure_venv_packages_available
-
-            ensure_venv_packages_available()
             from ..bridge import elapid_bridge as eb
 
             model = eb.load_object(path)

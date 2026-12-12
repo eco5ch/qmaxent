@@ -150,6 +150,17 @@ class MaxentWorker(QThread):
         presence_gdf = cfg["presence_gdf"]
         raster_paths = cfg["raster_paths"]
         feature_names = cfg["feature_names"]
+        # The dock checks this before starting; repeated here so a run
+        # started any other way fails with a clear message as well.
+        from ..core.maxent_rules import duplicate_names
+
+        dups = duplicate_names(feature_names)
+        if dups:
+            raise ValueError(
+                "Two or more predictor variables have the same name: "
+                + ", ".join(dups)
+                + ". Give every raster layer its own name."
+            )
         # 0-based indices of variables flagged categorical by the user in
         # the ① Data tab. Following the dismo / SDMtune / ENMeval / maxent.jar
         # convention, the user — not the plugin — declares which rasters are
@@ -1502,6 +1513,20 @@ class MaxentWorker(QThread):
             te = np.zeros(len(y), dtype=bool)
             fold_masks.append((tr, te))
             self.log.emit(f"  Jackknife: n_presence={n_presence} < 10 — reporting train AUC only.")
+        elif cv_method in (1, 2) and cv_aucs is not None and self._cv_fold_models:
+            # Use the very folds of the cross-validation run. The
+            # full-model reference below is the mean of cv_aucs, so the
+            # "only" / "without" models must be tested on the same
+            # held-out presences or the differences mean nothing.
+            # Building a new GeographicKFold here (as v0.2.0 did) gave a
+            # different partition: its KMeans clustering draws from the
+            # global random state, which the CV fits have advanced.
+            for _, te in self._cv_fold_models:
+                te = np.asarray(te, dtype=bool)
+                tr = np.zeros(len(y), dtype=bool)
+                tr[all_p[~te[all_p]]] = True
+                tr[all_bg] = True
+                fold_masks.append((tr, te))
         elif cv_method in (1, 2):
             # 1 = Geographic K-Fold, 2 = Random K-Fold
             try:

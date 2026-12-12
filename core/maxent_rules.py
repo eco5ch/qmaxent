@@ -48,3 +48,21 @@ def auto_feature_types(n_presence: int) -> list:
         return ["linear", "quadratic", "hinge"]
     else:
         return ["linear", "quadratic", "product", "hinge"]
+
+
+def duplicate_names(names) -> list:
+    """Names that occur more than once, ignoring case, in first-seen order.
+
+    Case is ignored because the names also become file names in the
+    maxent.jar export, and Windows / macOS treat ``Bio1.asc`` and
+    ``bio1.asc`` as one file.
+    """
+    seen, dups = {}, []
+    for name in names:
+        key = str(name).strip().lower()
+        if key in seen:
+            if seen[key] not in dups:
+                dups.append(seen[key])
+        else:
+            seen[key] = str(name)
+    return dups

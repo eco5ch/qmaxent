@@ -1,5 +1,7 @@
 """QMaxent Setup Dock — dependency installation panel."""
 
+import sys
+
 from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtGui import QFont
 from qgis.PyQt.QtWidgets import (
@@ -9,6 +11,7 @@ from qgis.PyQt.QtWidgets import (
     QLabel,
     QProgressBar,
     QPushButton,
+    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
@@ -81,23 +84,12 @@ class SetupDockWidget(QDockWidget):
         # citation metadata (GitHub's "Cite this repository" button reads
         # it, and the project website renders it dynamically).
 
-        # (2) Dependencies
-        info_text = QLabel(
-            tr(
-                "<b>Dependencies:</b><br>"
-                "QMaxent installs its dependencies into an isolated virtual "
-                "environment so they do not affect QGIS.<br><br>"
-                "One-time setup installs:<br>"
-                "&nbsp;&nbsp;• elapid (Maxent engine)<br>"
-                "&nbsp;&nbsp;• rasterio, geopandas (spatial I/O)<br>"
-                "&nbsp;&nbsp;• scikit-learn, scipy, numpy<br>"
-                "&nbsp;&nbsp;• matplotlib (result plots)<br><br>"
-                "Approximate size: ~590 MB"
-            )
-        )
-        info_text.setWordWrap(True)
-        info_text.setStyleSheet("padding-top: 6px;")
-        ag.addWidget(info_text)
+        # (2) Dependencies. The text is filled in by _refresh_status so it
+        # always shows what this QGIS provides and what gets installed.
+        self.info_text = QLabel("")
+        self.info_text.setWordWrap(True)
+        self.info_text.setStyleSheet("padding-top: 6px;")
+        ag.addWidget(self.info_text)
 
         import os
 
@@ -109,6 +101,18 @@ class SetupDockWidget(QDockWidget):
         loc_label.setWordWrap(True)
         ag.addWidget(loc_label)
         layout.addWidget(about_group)
+
+        # Old package folder of QMaxent <= 0.2.0 (shown only when found).
+        self.legacy_group = QGroupBox(tr("Old package folder"))
+        lg = QVBoxLayout(self.legacy_group)
+        self.legacy_label = QLabel("")
+        self.legacy_label.setWordWrap(True)
+        lg.addWidget(self.legacy_label)
+        self.legacy_btn = QPushButton(tr("Remove old folder..."))
+        self.legacy_btn.clicked.connect(self._remove_legacy)
+        lg.addWidget(self.legacy_btn)
+        self.legacy_group.hide()
+        layout.addWidget(self.legacy_group)
 
         # Buttons
         btn_row = QHBoxLayout()
@@ -145,7 +149,14 @@ class SetupDockWidget(QDockWidget):
         layout.addWidget(self.progress_label)
 
         layout.addStretch()
-        self.setWidget(container)
+        # Scrollable, so the dock never needs more height than the screen
+        # offers (a taller dock pushes the QGIS window past the screen
+        # edge on laptops and hides the status bar).
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.NoFrame)
+        scroll.setWidget(container)
+        self.setWidget(scroll)
 
     @staticmethod
     def _read_plugin_version() -> str:
@@ -181,6 +192,114 @@ class SetupDockWidget(QDockWidget):
         else:
             self.status_label.setText(f"✗ {msg}")
             self.status_label.setStyleSheet("color: #cc0000; font-weight: bold;")
+        self._refresh_info()
+
+    def _refresh_info(self):
+        """Fill the Dependencies text and the old-folder notice."""
+        from ..core.venv_manager import describe_dependencies, find_legacy_folders
+
+        try:
+            info = describe_dependencies()
+        except Exception:
+            info = {"mode": "venv", "reuse": {}, "install": [], "problems": []}
+        if info["mode"] == "reuse":
+            parts = [
+                tr(
+                    "<b>Dependencies:</b><br>"
+                    "QMaxent uses the Python packages that come with QGIS and "
+                    "installs only the missing ones into its own folder. "
+                    "The packages of QGIS are not changed."
+                )
+            ]
+            if info["problems"]:
+                parts.append(
+                    "<span style='color:#cc0000'>" + "<br>".join(info["problems"]) + "</span>"
+                )
+            if info["reuse"]:
+                parts.append(
+                    tr("Used from QGIS:")
+                    + "<br>&nbsp;&nbsp;"
+                    + ", ".join(f"{n} {v}" for n, v in info["reuse"].items())
+                )
+            if info["install"]:
+                parts.append(
+                    tr("Installed by QMaxent (with a few small helper packages):")
+                    + "<br>&nbsp;&nbsp;"
+                    + ", ".join(info["install"])
+                )
+            if sys.platform == "win32":
+                parts.append(tr("Approximate size: ~150 MB"))
+            else:
+                parts.append(tr("Approximate size: ~350 MB"))
+            self.info_text.setText("<br><br>".join(parts))
+        else:
+            self.info_text.setText(
+                tr(
+                    "<b>Dependencies:</b><br>"
+                    "QMaxent installs its dependencies into an isolated virtual "
+                    "environment so they do not affect QGIS.<br><br>"
+                    "One-time setup installs:<br>"
+                    "&nbsp;&nbsp;• elapid (Maxent engine)<br>"
+                    "&nbsp;&nbsp;• rasterio, geopandas (spatial I/O)<br>"
+                    "&nbsp;&nbsp;• scikit-learn, scipy, numpy<br>"
+                    "&nbsp;&nbsp;• matplotlib (result plots)<br><br>"
+                    "Approximate size: ~590 MB"
+                )
+            )
+
+        try:
+            legacy = find_legacy_folders()
+        except Exception:
+            legacy = []
+        if legacy:
+            self.legacy_label.setText(
+                tr(
+                    "A package folder of QMaxent 0.2.0 or earlier is still on "
+                    "this computer (about 590 MB). This version does not use it:"
+                )
+                + "<br><code>"
+                + "<br>".join(legacy)
+                + "</code>"
+            )
+            self.legacy_group.show()
+        else:
+            self.legacy_group.hide()
+
+    def _remove_legacy(self):
+        from qgis.PyQt.QtWidgets import QMessageBox
+
+        from ..core.venv_manager import find_legacy_folders, remove_legacy_folders
+
+        folders = find_legacy_folders()
+        if not folders:
+            self._refresh_info()
+            return
+        reply = QMessageBox.question(
+            self,
+            tr("Old package folder"),
+            tr(
+                "Delete the old package folder?\n\n{folders}\n\n"
+                "This version of QMaxent does not need it. If another QGIS "
+                "profile on this computer still runs QMaxent 0.2.0 or earlier, "
+                "that profile will have to install its dependencies again."
+            ).format(folders="\n".join(folders)),
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+        if reply != QMessageBox.Yes:
+            return
+        removed, failed = remove_legacy_folders()
+        if failed:
+            QMessageBox.warning(
+                self,
+                tr("Old package folder"),
+                tr(
+                    "Could not delete:\n{folders}\n\n"
+                    "Files in it are still in use by this QGIS session. "
+                    "Restart QGIS and try again."
+                ).format(folders="\n".join(p for p, _ in failed)),
+            )
+        self._refresh_info()
 
     def _start_install(self):
         from ..workers.deps_install_worker import DepsInstallWorker
@@ -213,11 +332,20 @@ class SetupDockWidget(QDockWidget):
         self.progress_bar.hide()
         self.progress_label.hide()
         if success:
-            from ..core.venv_manager import ensure_venv_packages_available
+            from ..core.venv_manager import (
+                INSTALLED_RESTART_MESSAGE,
+                ensure_venv_packages_available,
+            )
 
             ensure_venv_packages_available()
-            self.status_label.setText(f"✓ {message}")
-            self.status_label.setStyleSheet("color: green; font-weight: bold;")
+            if message == INSTALLED_RESTART_MESSAGE:
+                # Packages of an earlier install are still loaded in this
+                # session; they are replaced when QGIS starts again.
+                self.status_label.setText(f"⚠ {tr(message)}")
+                self.status_label.setStyleSheet("color: #b36b00; font-weight: bold;")
+            else:
+                self.status_label.setText(f"✓ {message}")
+                self.status_label.setStyleSheet("color: green; font-weight: bold;")
         else:
             self.status_label.setText(f"✗ {message}")
             self.status_label.setStyleSheet("color: #cc0000;")

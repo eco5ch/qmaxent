@@ -69,8 +69,8 @@ survey-site tool, all without leaving QGIS.
 - Python **3.10+** (QGIS 3.44 bundles Python **3.12** on Windows
   and macOS; Linux distribution installs vary but ship 3.10 or
   newer for QGIS 3.44).
-- Internet access on first run to install dependencies (~590 MB after
-  full install).
+- Internet access on first run to install the packages that QGIS does
+  not already provide (about 150 MB on Windows).
 
 ## Installation
 
@@ -135,7 +135,7 @@ the metadata below.
 **Software (CITATION.cff is the canonical source)**
 
 > Yu, B.-H. (2026). *QMaxent: A QGIS plugin for Maxent species
-> distribution modeling* (Version 0.2.0) [Computer software].
+> distribution modeling* (Version 0.2.1) [Computer software].
 > Zenodo. https://doi.org/10.5281/zenodo.23771737
 
 **BibTeX**
@@ -144,7 +144,7 @@ the metadata below.
 @software{Yu_QMaxent_2026,
   author  = {Yu, Byeong-Hyeok},
   title   = {{QMaxent: A QGIS plugin for Maxent species distribution modeling}},
-  version = {0.2.0},
+  version = {0.2.1},
   date    = {2026-10-29},
   url     = {https://github.com/osgeokr/qmaxent},
   doi     = {10.5281/zenodo.23771737},

@@ -69,3 +69,10 @@ def test_only_documented_feature_strings_emitted():
     for n in (0, 5, 10, 15, 50, 80, 1000):
         types = set(auto_feature_types(n))
         assert types <= valid, f"unexpected feature(s) at n={n}: {types - valid}"
+
+
+def test_duplicate_names_are_found_ignoring_case():
+    from core.maxent_rules import duplicate_names
+
+    assert duplicate_names(["bio1", "bio7", "biome"]) == []
+    assert duplicate_names(["bio1", "bio7", "BIO1", "bio7"]) == ["bio1", "bio7"]

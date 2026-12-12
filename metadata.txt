@@ -3,7 +3,7 @@ name=QMaxent
 qgisMinimumVersion=3.44
 qgisMaximumVersion=3.99
 description=Maxent species distribution modeling (SDM) in QGIS via the elapid Python library — full workflow from data preparation through post-prediction survey planning.
-version=0.2.0
+version=0.2.1
 author=Byeong-Hyeok Yu
 email=bhyu@knps.or.kr
 about=QMaxent runs the full Maxent SDM workflow inside QGIS, integrating
@@ -73,10 +73,49 @@ about=QMaxent runs the full Maxent SDM workflow inside QGIS, integrating
     jackknife importance, permutation importance, and survey site
     selection thresholds — ready to paste into a manuscript supplement.
 
-    Bilingual UI (English / Korean). Dependencies install into a
-    plugin-private virtual environment that does not affect QGIS
-    (~590 MB on disk).
-changelog=0.2.0
+    Bilingual UI (English / Korean). QMaxent uses the packages that
+    QGIS already provides and installs only the missing ones into its
+    own folder (about 150 MB on Windows), so QGIS itself is not
+    changed.
+changelog=0.2.1
+    Installation
+    - Fix: training could stop with "module 'numpy' has no attribute
+      'long'" (or a similar import error) after a successful
+      installation, when the packages installed by QMaxent did not match
+      the NumPy that QGIS had already loaded (seen on Windows and on
+      Ubuntu). QMaxent now uses the packages QGIS provides (NumPy,
+      SciPy, pandas, GeoPandas, pyproj, Matplotlib ...) and installs
+      only the missing ones (elapid, scikit-learn, rasterio, rtree,
+      tqdm ...), in versions that match them. On Windows the QMaxent
+      package folder takes about 150 MB instead of 590 MB.
+    - After updating from 0.2.0, click Install / Update Dependencies
+      once. The packages go to a new folder; the old one can be removed
+      from the Dependencies panel.
+    - The Dependencies panel opens automatically when something is
+      missing, lists what is used from QGIS and what QMaxent installed,
+      and Run / Export / Load model explain what to do instead of
+      failing with a Python error.
+    Harmonize Rasters
+    - Fix: a raster without a NoData value that had to be reprojected
+      got zeros outside its footprint, and these were read as data. A
+      NoData value is now assigned and reported.
+    - Fix: choosing the input folder as the output folder overwrote the
+      original rasters. This is now refused before anything is written.
+    - Fix: rasters with the same file name in different folders were
+      written to one output file. Outputs now get distinct names.
+    - The output folder is created if it does not exist. The status line
+      names the raster used as the target grid (the first in the list).
+    Training
+    - Fix: with Geographic K-Fold, Jackknife drew its own folds instead
+      of using the folds of the cross-validation. It now uses the same
+      folds, so Jackknife test AUC values differ from 0.2.0. Model
+      coefficients, AUC, thresholds and permutation importance are
+      unchanged.
+    - Fix: two predictors with the same layer name stopped training with
+      a pandas error. A message now names the duplicated layers.
+    - The mouse wheel no longer changes combo boxes and spin boxes that
+      do not have keyboard focus.
+    0.2.0
     Installation and robustness
     - Fix: dependency installation failed on QGIS 3.44.15+ for Windows
       ("ensurepip ... returned non-zero exit status 1"). Packages are now

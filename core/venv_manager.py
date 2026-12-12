@@ -12,60 +12,72 @@ We resolve the real Python interpreter explicitly via sys.prefix.
 """
 
 import hashlib
+import json
 import os
+import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
-from typing import Callable, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 from qgis.core import Qgis, QgsMessageLog, QgsSettings
 
 PYTHON_VERSION = f"py{sys.version_info.major}.{sys.version_info.minor}"
 CACHE_DIR = os.environ.get("QMAXENT_CACHE_DIR") or os.path.expanduser("~/.qgis_qmaxent")
-VENV_DIR = os.path.join(CACHE_DIR, f"venv_{PYTHON_VERSION}")
-DEPS_HASH_FILE = os.path.join(VENV_DIR, "deps_hash.txt")
 
-_INSTALL_LOGIC_VERSION = "2"
+_INSTALL_LOGIC_VERSION = "3"
 
-# Compatible-release version ranges: every package has both an explicit
-# floor (lowest tested) and an explicit ceiling at the next major. This
-# keeps patch and minor releases (incl. security fixes) flowing in while
-# blocking ABI/API breaks at major-version boundaries — the specific
-# class of failure that produced the "init rasterio._base" cython
-# ImportError after Remove → Install on Windows.
+# Version ranges QMaxent works with.
 #
-# Why not pin everything with `==`? Because (a) a fixed version may not
-# have a wheel for every OS/Python combination users run (Py 3.13 is
-# coming), (b) we'd block our users from receiving security patches
-# until we cut a new release, and (c) some users mix their own data
-# pipelines with QMaxent's venv and benefit from minor compatibility.
-# A "verified lock" mode for paper-reproducibility may be added later
-# as an opt-in, once the test suite confirms a known-good combination.
+# Most of these packages already ship with QGIS (numpy, scipy, pandas,
+# pyproj, matplotlib, geopandas, openpyxl in the Windows installers).
+# A QGIS process can hold only one copy of a package, and QGIS loads its
+# own numpy before any plugin runs. Installing a second numpy (or a scipy
+# built for a different numpy) next to it therefore mixes two sets of
+# packages in one process: with QGIS builds that ship numpy 1.x, a scipy
+# wheel that needs numpy 2 fails on import (``module 'numpy' has no
+# attribute 'long'``).
+#
+# So the rule is: a package that QGIS already provides in an accepted
+# version is used as it is and is NOT installed again. Only the packages
+# that are missing are downloaded, and pip is told (constraints file) to
+# pick versions that fit the packages QGIS already has. The ranges below
+# are the versions accepted for reuse and, for missing packages, the
+# versions pip may choose from.
 REQUIRED_PACKAGES: List[Tuple[str, str]] = [
-    ("numpy", ">=2.0,<3"),
-    ("pandas", ">=2.0,<3"),
+    # numpy is never installed next to a QGIS that already has one; the
+    # floor is the oldest numpy that rasterio 1.4 wheels accept.
+    ("numpy", ">=1.24,<3"),
+    ("pandas", ">=2.0,<4"),
     ("pyproj", ">=3.6,<4"),
-    ("scipy", ">=1.13,<2"),
+    ("scipy", ">=1.11,<2"),
+    # elapid 1.0.3 passes arguments to LogisticRegression that newer
+    # scikit-learn releases removed, so the 1.5 line is kept.
     ("scikit-learn", ">=1.5,<1.6"),
-    ("matplotlib", ">=3.7,<4"),
-    # rasterio 1.4 is the first release line that ships NumPy-2-ABI
-    # wheels for Python 3.12 on Windows/macOS/Linux. Older 1.3.x wheels
-    # are NumPy-1-ABI only, which produces an "init rasterio._base"
-    # ImportError on pip cache reuse against numpy 2.x. Pin >=1.4 so
-    # pip never resolves a NumPy-1-ABI wheel into a NumPy-2 venv.
+    ("matplotlib", ">=3.6,<4"),
+    # rasterio 1.4 wheels run on numpy 1.24+ and 2.x; rasterio 1.5 needs
+    # numpy 2. pip picks the line that fits the numpy QGIS ships.
     ("rasterio", ">=1.4,<2"),
     ("rtree", ">=1.0,<2"),
     ("geopandas", ">=1.0,<2"),
     ("tqdm", ">=4.60,<5"),
-    # openpyxl ships the styled XLSX results writer (multi-sheet
-    # academic-paper-style tables). >=3.1 picks up the Border/Side
-    # API used in _save_xlsx; the major version has been stable since
-    # 2.x so a <4 ceiling is conservative.
     ("openpyxl", ">=3.1,<4"),
-    ("elapid", ">=1.0.3,<2.0"),
+    # The Maxent engine is pinned to one release so that every QGIS
+    # version runs the same model code (see NO_DEPS_PACKAGES).
+    ("elapid", "==1.0.3"),
 ]
+
+# Installed without letting pip follow their declared dependencies.
+# elapid 1.0.3 declares numpy>=2 and pandas<3, which no single QGIS 3.44
+# build satisfies (3.44.3 ships numpy 1.26, 3.44.15 ships pandas 3.0),
+# although the code itself runs on both. Every package elapid imports is
+# listed in REQUIRED_PACKAGES above, so nothing is left out.
+NO_DEPS_PACKAGES = {"elapid"}
+
+# QGIS's own numpy must be inside the accepted range; QMaxent does not
+# put a second numpy in front of it.
+_NEVER_SHADOW = {"numpy"}
 
 
 # ---------------------------------------------------------------------------
@@ -75,6 +87,134 @@ REQUIRED_PACKAGES: List[Tuple[str, str]] = [
 
 def _log(message: str, level=Qgis.Info):
     QgsMessageLog.logMessage(str(message), "QMaxent", level=level)
+
+
+# ---------------------------------------------------------------------------
+# Packages that QGIS already provides
+# ---------------------------------------------------------------------------
+
+
+def _norm_name(name: str) -> str:
+    """PEP 503 normalised distribution name (scikit_learn -> scikit-learn)."""
+    return re.sub(r"[-_.]+", "-", name or "").lower()
+
+
+def _is_own_path(path: str) -> bool:
+    """True for folders that QMaxent itself manages (current or legacy)."""
+    ap = os.path.normcase(os.path.abspath(path))
+    for root in (CACHE_DIR, os.path.expanduser("~/.qgis_qmaxent")):
+        r = os.path.normcase(os.path.abspath(root))
+        if ap == r or ap.startswith(r + os.sep):
+            return True
+    return False
+
+
+def _base_search_paths() -> List[str]:
+    """sys.path of the running QGIS without QMaxent's own package folder."""
+    out = []
+    for p in sys.path:
+        if p and os.path.isdir(p) and not _is_own_path(p):
+            out.append(p)
+    return out
+
+
+_BUNDLED_CACHE: Optional[Dict[str, str]] = None
+
+
+def get_bundled_packages(paths: Optional[List[str]] = None) -> Dict[str, str]:
+    """Return ``{normalised name: version}`` of the packages QGIS provides.
+
+    Reads the ``*.dist-info`` metadata on sys.path (QMaxent's own folder
+    excluded) without importing anything. When a package appears twice,
+    the first hit in sys.path order wins, because that is the copy an
+    ``import`` would load.
+    """
+    global _BUNDLED_CACHE
+    if paths is None and _BUNDLED_CACHE is not None:
+        return dict(_BUNDLED_CACHE)
+    import importlib.metadata as md
+
+    found: Dict[str, str] = {}
+    for p in paths if paths is not None else _base_search_paths():
+        try:
+            for dist in md.distributions(path=[p]):
+                name = dist.metadata["Name"] if dist.metadata else None
+                if name and dist.version:
+                    found.setdefault(_norm_name(name), str(dist.version))
+        except Exception as e:  # unreadable folder or broken metadata
+            _log(f"Could not read package metadata in {p}: {e}", Qgis.Warning)
+    if paths is None:
+        _BUNDLED_CACHE = dict(found)
+    return found
+
+
+def _packaging():
+    """(Version, SpecifierSet) from packaging, or pip's bundled copy."""
+    try:
+        from packaging.specifiers import SpecifierSet
+        from packaging.version import Version
+    except Exception:
+        from pip._vendor.packaging.specifiers import SpecifierSet
+        from pip._vendor.packaging.version import Version
+    return Version, SpecifierSet
+
+
+def _version_in_spec(version: str, spec: str) -> bool:
+    if not spec:
+        return True
+    try:
+        Version, SpecifierSet = _packaging()
+        return SpecifierSet(spec).contains(Version(version), prereleases=True)
+    except Exception:
+        return False
+
+
+def plan_requirements(
+    bundled: Optional[Dict[str, str]] = None,
+) -> Tuple[Dict[str, str], List[Tuple[str, str]], List[str]]:
+    """Split REQUIRED_PACKAGES into reuse / install / blocked.
+
+    Returns ``(reuse, install, problems)``:
+      reuse     {name: version} provided by QGIS in an accepted version
+      install   [(name, spec)] that have to be downloaded
+      problems  messages for packages that cannot be handled (the QGIS
+                numpy is outside the accepted range)
+    """
+    if bundled is None:
+        bundled = get_bundled_packages()
+    reuse: Dict[str, str] = {}
+    install: List[Tuple[str, str]] = []
+    problems: List[str] = []
+    for name, spec in REQUIRED_PACKAGES:
+        have = bundled.get(_norm_name(name))
+        if have and _version_in_spec(have, spec):
+            reuse[name] = have
+        elif have and _norm_name(name) in _NEVER_SHADOW:
+            problems.append(
+                f"This QGIS ships {name} {have}, but QMaxent needs {name}{spec}. "
+                f"Please update QGIS (3.44 or newer)."
+            )
+        else:
+            install.append((name, spec))
+    return reuse, install, problems
+
+
+def _env_dir_name() -> str:
+    """Folder name of the package folder for this QGIS.
+
+    The downloaded packages are chosen to fit the numpy that QGIS ships,
+    so the folder is keyed by the Python version and the numpy line.
+    Two QGIS installs with different numpy lines (3.44.3: numpy 1.26,
+    3.44.15: numpy 2.4) then get separate folders instead of sharing
+    one, and a folder written by QMaxent <= 0.2.0 (``venv_pyX.Y``) is
+    never reused.
+    """
+    np_ver = get_bundled_packages().get("numpy")
+    if np_ver:
+        np_tag = "np" + ".".join(np_ver.split(".")[:2])
+    else:
+        np_tag = "npnone"
+    return f"env_{PYTHON_VERSION}_{np_tag}"
 
 
 # ---------------------------------------------------------------------------
@@ -192,11 +332,15 @@ def _get_env_for_verify(site_packages: str) -> dict:
     "init rasterio._base" failures from the verification pass.
     """
     env = _get_clean_env_for_pip()
-    proj_candidates = [
-        os.path.join(site_packages, "pyproj", "proj_dir", "share", "proj"),
-        os.path.join(site_packages, "rasterio", "proj_data"),
-        os.path.join(site_packages, "pyogrio", "proj_data"),
-    ]
+    proj_candidates = []
+    if os.path.isdir(os.path.join(site_packages, "pyproj")):
+        # Only a pyproj that QMaxent installed gets its own PROJ data;
+        # the QGIS pyproj keeps the PROJ data of QGIS (see _fix_proj_data).
+        proj_candidates = [
+            os.path.join(site_packages, "pyproj", "proj_dir", "share", "proj"),
+            os.path.join(site_packages, "rasterio", "proj_data"),
+            os.path.join(site_packages, "pyogrio", "proj_data"),
+        ]
     for c in proj_candidates:
         if os.path.isfile(os.path.join(c, "proj.db")):
             env["PROJ_DATA"] = c
@@ -408,11 +552,26 @@ def _use_target_mode() -> bool:
     package is downloaded. QMaxent only ever *imports* the packages in
     process (``ensure_venv_packages_available`` puts site-packages on
     sys.path), so a venv interpreter is not needed on Windows. Linux and
-    macOS keep the venv path, which works there.
+    macOS keep a venv, created with ``--system-site-packages`` so that it
+    sees the packages of the QGIS Python; only the missing packages are
+    installed into it (see ``_install_missing``).
 
     Set QMAXENT_FORCE_VENV=1 to restore the old behaviour.
+    QMAXENT_FORCE_TARGET=1 selects this mode on any platform (tests).
     """
+    if os.environ.get("QMAXENT_FORCE_TARGET") == "1":
+        return True
     return sys.platform == "win32" and os.environ.get("QMAXENT_FORCE_VENV") != "1"
+
+
+# Package folder, keyed by the numpy line QGIS ships (see _env_dir_name).
+# Windows: a plain folder (target mode). Linux / macOS: a venv that sees
+# the packages of the QGIS Python. ``venv_pyX.Y`` was the folder of
+# QMaxent <= 0.2.0 and is never reused.
+VENV_DIR = os.path.join(CACHE_DIR, _env_dir_name())
+DEPS_HASH_FILE = os.path.join(VENV_DIR, "deps_hash.txt")
+INSTALL_PLAN_FILE = os.path.join(VENV_DIR, "install_plan.json")
+PIP_LOG_FILE = os.path.join(VENV_DIR, "pip_install.log")
 
 
 def _get_base_python_env() -> dict:
@@ -447,12 +606,16 @@ def venv_exists(venv_dir: str = None) -> bool:
 
 
 def _fix_proj_data(site_packages: str) -> None:
-    proj_candidates = [
-        os.path.join(site_packages, "pyproj", "proj_dir", "share", "proj"),
-        os.path.join(site_packages, "rasterio", "proj_data"),
-        os.path.join(site_packages, "pyogrio", "proj_data"),
-    ]
-    for candidate in proj_candidates:
+    """Point a pyproj that QMaxent installed at its own PROJ data.
+
+    Only when pyproj lives in QMaxent's package folder. The pyproj that
+    ships with QGIS uses QGIS's own PROJ library and data; pointing it
+    at the proj.db of another PROJ build (for example the one inside
+    the rasterio wheel) can break coordinate transforms, so it is left
+    untouched.
+    """
+    if os.path.isdir(os.path.join(site_packages, "pyproj")):
+        candidate = os.path.join(site_packages, "pyproj", "proj_dir", "share", "proj")
         if os.path.isfile(os.path.join(candidate, "proj.db")):
             try:
                 import pyproj.datadir
@@ -460,10 +623,7 @@ def _fix_proj_data(site_packages: str) -> None:
                 pyproj.datadir.set_data_dir(candidate)
                 _log(f"Set pyproj.datadir={candidate}", Qgis.Info)
             except Exception as exc:
-                os.environ["PROJ_DATA"] = candidate
-                os.environ["PROJ_LIB"] = candidate
-                _log(f"Set PROJ_DATA={candidate} (API unavailable: {exc})", Qgis.Info)
-            break
+                _log(f"Could not set pyproj data dir ({candidate}): {exc}", Qgis.Warning)
     for candidate in [
         os.path.join(site_packages, "rasterio", "gdal_data"),
         os.path.join(site_packages, "pyogrio", "gdal_data"),
@@ -479,7 +639,17 @@ def _fix_proj_data(site_packages: str) -> None:
 # ---------------------------------------------------------------------------
 
 
+def _same_path(a: str, b: str) -> bool:
+    return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
+
+
 def ensure_venv_packages_available() -> bool:
+    """Put QMaxent's package folder on sys.path (no imports).
+
+    Package folders of other QMaxent installs (an older plugin version,
+    or the folder for a QGIS with another numpy line) are taken off
+    sys.path, so that nothing is imported from them by accident.
+    """
     if not venv_exists():
         _log("Venv does not exist", Qgis.Warning)
         return False
@@ -487,11 +657,156 @@ def ensure_venv_packages_available() -> bool:
     if not os.path.exists(site_packages):
         _log(f"site-packages not found: {site_packages}", Qgis.Warning)
         return False
-    if site_packages not in sys.path:
+    for p in list(sys.path):
+        if p and _is_own_path(p) and not _same_path(p, site_packages):
+            sys.path.remove(p)
+            _log(f"Removed from sys.path: {p}", Qgis.Info)
+    if not any(_same_path(p, site_packages) for p in sys.path if p):
         sys.path.insert(0, site_packages)
         _log(f"Added to sys.path: {site_packages}", Qgis.Info)
+    # Folders created or filled after Python first looked at them are
+    # otherwise not seen until the finder caches expire.
+    import importlib
+
+    importlib.invalidate_caches()
     _fix_proj_data(site_packages)
     return True
+
+
+# ---------------------------------------------------------------------------
+# Check inside the running QGIS
+# ---------------------------------------------------------------------------
+
+# (distribution, module to import). scipy.sparse and sklearn are the
+# imports that fail first when the numpy in the process does not match.
+_RUNTIME_MODULES: List[Tuple[str, str]] = [
+    ("numpy", "numpy"),
+    ("scipy", "scipy.sparse"),
+    ("pandas", "pandas"),
+    ("pyproj", "pyproj"),
+    ("scikit-learn", "sklearn"),
+    ("matplotlib", "matplotlib"),
+    ("rasterio", "rasterio"),
+    ("rtree", "rtree"),
+    ("geopandas", "geopandas"),
+    ("tqdm", "tqdm"),
+    ("openpyxl", "openpyxl"),
+    ("elapid", "elapid"),
+]
+
+RUNTIME_OK = "ok"
+RUNTIME_MISSING = "missing"  # nothing installed yet
+RUNTIME_RESTART = "restart"  # packages of another install are loaded
+RUNTIME_BROKEN = "broken"  # an import fails
+
+_RUNTIME_RESULT: Optional[Tuple[str, str]] = None
+
+
+def _stale_loaded_modules(site_packages: str) -> List[str]:
+    """Top-level modules already imported from another QMaxent folder.
+
+    A loaded compiled module cannot be swapped inside a running process,
+    so these stay in use until QGIS is restarted (for example right
+    after the plugin was upgraded in the same session).
+    """
+    stale = set()
+    for name, mod in list(sys.modules.items()):
+        f = getattr(mod, "__file__", None)
+        if not f:
+            continue
+        try:
+            if not _is_own_path(f):
+                continue
+            ap = os.path.normcase(os.path.abspath(f))
+            cur = os.path.normcase(os.path.abspath(site_packages))
+            if not ap.startswith(cur + os.sep):
+                stale.add(name.split(".")[0])
+        except Exception:
+            continue
+    return sorted(stale)
+
+
+def _drop_orphaned_submodules(top: str) -> None:
+    """After a failed import Python removes the package but keeps the
+    submodules that had already loaded. Remove them, so a later attempt
+    reports the real error instead of a half-imported package."""
+    if top in sys.modules:
+        return
+    for name in [m for m in sys.modules if m.startswith(top + ".")]:
+        sys.modules.pop(name, None)
+
+
+def check_runtime(force: bool = False) -> Tuple[str, str]:
+    """Import every required package inside this QGIS process.
+
+    This is the check that matters for a model run: the separate-process
+    check after installation (``verify_venv``) starts from an empty
+    interpreter and cannot see which packages QGIS has already loaded.
+
+    Returns ``(state, detail)`` with state one of RUNTIME_OK / MISSING /
+    RESTART / BROKEN. A passing result is cached for the session.
+    """
+    global _RUNTIME_RESULT
+    if _RUNTIME_RESULT is not None and not force:
+        return _RUNTIME_RESULT
+
+    ready, msg = get_venv_status()
+    if not ready:
+        return RUNTIME_MISSING, msg
+    ensure_venv_packages_available()
+    site_packages = get_venv_site_packages()
+
+    stale = _stale_loaded_modules(site_packages)
+    if stale:
+        _log("Loaded from another QMaxent folder: " + ", ".join(stale), Qgis.Info)
+        # Name the packages a user recognises first; private helper
+        # modules (_loss, _cyutility ...) are left to the log.
+        known = [m.split(".")[0] for _, m in _RUNTIME_MODULES]
+        public = [s for s in stale if not s.startswith("_")]
+        shown = [s for s in known if s in public] + [s for s in public if s not in known]
+        return RUNTIME_RESTART, ", ".join((shown or stale)[:5])
+
+    import importlib
+
+    for dist, module in _RUNTIME_MODULES:
+        try:
+            importlib.import_module(module)
+        except Exception as e:
+            _drop_orphaned_submodules(module.split(".")[0])
+            first = str(e).strip().splitlines()[0] if str(e).strip() else ""
+            detail = f"{dist}: {type(e).__name__}: {first}"[:300]
+            _log(f"In-process check failed: {detail}", Qgis.Warning)
+            return RUNTIME_BROKEN, detail
+
+    _RUNTIME_RESULT = (RUNTIME_OK, "")
+    _log("In-process check passed", Qgis.Success)
+    return _RUNTIME_RESULT
+
+
+def reset_runtime_check() -> None:
+    """Forget a cached check result (after install or removal)."""
+    global _RUNTIME_RESULT
+    _RUNTIME_RESULT = None
+
+
+class DependencyError(RuntimeError):
+    """Raised by require_runtime(); ``state`` is a RUNTIME_* value."""
+
+    def __init__(self, state: str, detail: str):
+        super().__init__(f"{state}: {detail}")
+        self.state = state
+        self.detail = detail
+
+
+def require_runtime() -> None:
+    """Make the packages importable or raise DependencyError.
+
+    Call this instead of ``ensure_venv_packages_available`` right before
+    code that imports elapid / rasterio / geopandas.
+    """
+    state, detail = check_runtime()
+    if state != RUNTIME_OK:
+        raise DependencyError(state, detail)
 
 
 # ---------------------------------------------------------------------------
@@ -541,7 +856,7 @@ def create_venv(
 
     try:
         result = subprocess.run(
-            [system_python, "-m", "venv", VENV_DIR],
+            [system_python, "-m", "venv", "--system-site-packages", VENV_DIR],
             capture_output=True,
             text=True,
             timeout=120,
@@ -638,150 +953,296 @@ def _pip_proxy_flags() -> List[str]:
 # ---------------------------------------------------------------------------
 
 
-def install_dependencies(
+def _run_pip(
+    cmd: List[str],
+    env: dict,
+    progress_callback: Optional[Callable[[int, str], None]],
+    cancel_check: Optional[Callable[[], bool]],
+    pct_from: int,
+    pct_to: int,
+    header: str,
+) -> Tuple[Optional[int], str]:
+    """Run one pip command and return ``(exit code, output)``.
+
+    The output is appended to PIP_LOG_FILE (kept after the run, so a
+    failed or surprising install can be inspected) instead of a PIPE,
+    which avoids the Windows QThread pipe deadlock. Exit code None means
+    the user cancelled.
+    """
+    os.makedirs(os.path.dirname(PIP_LOG_FILE), exist_ok=True)
+    with open(PIP_LOG_FILE, "a", encoding="utf-8", errors="replace") as out_f:
+        out_f.write(f"\n===== {header} | {time.strftime('%Y-%m-%d %H:%M:%S')} =====\n")
+        out_f.write(" ".join(cmd) + "\n")
+        out_f.flush()
+        start_pos = out_f.tell()
+        proc = subprocess.Popen(
+            cmd,
+            stdout=out_f,
+            stderr=subprocess.STDOUT,
+            env=env,
+            **_get_subprocess_kwargs(),
+        )
+
+    start = time.monotonic()
+    last_pos = start_pos
+    span = max(pct_to - pct_from, 1)
+    # pip's observable phases, mapped onto this command's share of the bar.
+    phase = 0.0
+    while proc.poll() is None:
+        if cancel_check and cancel_check():
+            proc.terminate()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+            return None, ""
+        time.sleep(1)
+        elapsed = time.monotonic() - start
+        try:
+            with open(PIP_LOG_FILE, "r", encoding="utf-8", errors="replace") as f:
+                f.seek(last_pos)
+                chunk = f.read(4096)
+                last_pos = f.tell()
+            if chunk.strip() and progress_callback:
+                last_line = chunk.strip().splitlines()[-1]
+                chunk_l = chunk.lower()
+                if "successfully installed" in chunk_l:
+                    phase = max(phase, 1.0)
+                elif "installing collected packages" in chunk_l:
+                    phase = max(phase, 0.9)
+                elif "downloading " in chunk_l:
+                    phase = max(phase, 0.5)
+                elif "collecting " in chunk_l:
+                    phase = max(phase, 0.2)
+                frac = max(phase, min(elapsed * 0.01, 0.85))
+                progress_callback(pct_from + int(span * min(frac, 1.0)), last_line[:100])
+        except Exception:
+            pass
+    proc.wait(timeout=30)
+
+    try:
+        with open(PIP_LOG_FILE, "r", encoding="utf-8", errors="replace") as f:
+            f.seek(start_pos)
+            output = f.read()
+    except Exception:
+        output = ""
+    return proc.returncode, output
+
+
+def _pip_failure_message(returncode: int, output: str) -> str:
+    _log(f"pip failed:\n{output[-2000:]}", Qgis.Critical)
+    if _is_ssl_error(output):
+        return "Installation failed: SSL certificate error"
+    if _is_network_error(output):
+        return "Installation failed: network error"
+    return f"pip failed (exit {returncode}): {output[-400:]}"
+
+
+def _write_constraints(
+    bundled: Dict[str, str], skip: List[str], only: Optional[List[str]] = None
+) -> str:
+    """Write a pip constraints file that pins the packages QGIS ships.
+
+    pip then has to choose versions of the missing packages that work
+    with what is already there (for example rasterio 1.4 instead of 1.5
+    when QGIS has numpy 1.26). Packages QMaxent replaces on purpose
+    (``skip``) and versions pip cannot parse are left out. With ``only``
+    just those packages are pinned (see ``_install_missing``).
+    """
+    Version, _ = _packaging()
+    skip_n = {_norm_name(n) for n in skip}
+    only_n = {_norm_name(n) for n in only} if only is not None else None
+    lines = []
+    for name, ver in sorted(bundled.items()):
+        if name in skip_n or (only_n is not None and name not in only_n):
+            continue
+        try:
+            Version(ver)
+        except Exception:
+            continue
+        lines.append(f"{name}=={ver}")
+    path = os.path.join(VENV_DIR, "constraints.txt")
+    os.makedirs(VENV_DIR, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    return path
+
+
+def _pins_from_report(report_path: str, bundled: Dict[str, str]) -> List[str]:
+    """Read pip's ``--report`` JSON and return ``name==version`` pins for
+    everything pip would install that QGIS does not already provide."""
+    with open(report_path, "r", encoding="utf-8") as f:
+        report = json.load(f)
+    pins = []
+    for item in report.get("install", []):
+        meta = item.get("metadata", {})
+        name, ver = meta.get("name"), meta.get("version")
+        if not name or not ver:
+            continue
+        if bundled.get(_norm_name(name)) == ver:
+            continue  # same version already in QGIS: do not duplicate it
+        pins.append(f"{name}=={ver}")
+    return sorted(pins, key=str.lower)
+
+
+def _install_missing(
     progress_callback: Optional[Callable[[int, str], None]] = None,
     cancel_check: Optional[Callable[[], bool]] = None,
 ) -> Tuple[bool, str]:
-    """Install REQUIRED_PACKAGES into the venv.
+    """Install only what QGIS does not already provide.
 
-    Uses temp-file output instead of PIPE to avoid Windows QThread
-    pipe-deadlock (same pattern as GeoAI).
+    1. Read which packages QGIS ships (no import).
+    2. Ask pip (``--dry-run --report``) which versions of the missing
+       packages fit them; the QGIS packages are pinned by a constraints
+       file, so pip never plans a second numpy / scipy / pandas.
+    3. Install exactly that list with ``--no-deps``.
+
+    Windows (target mode): the QGIS Python's own pip writes into the
+    package folder (``--target``). Linux / macOS: the pip of the venv
+    writes into the venv, which sees the QGIS packages.
     """
-    if not venv_exists():
-        return False, "Venv does not exist"
-
-    if _use_target_mode():
+    target_mode = _use_target_mode()
+    if target_mode:
         try:
             python = _get_python_for_venv()
         except RuntimeError as e:
             return False, str(e)
-        env = _get_base_python_env()
-        target_flags = ["--target", get_venv_site_packages()]
     else:
         python = get_venv_python_path()
-        env = _get_clean_env_for_pip()
-        target_flags = []
-    kwargs = _get_subprocess_kwargs()
-    specs = [f"{name}{ver}" for name, ver in REQUIRED_PACKAGES]
 
-    _log(f"Installing {len(specs)} packages", Qgis.Info)
-    if progress_callback:
-        progress_callback(15, "Installing dependencies (this may take several minutes)...")
+    bundled = get_bundled_packages()
+    reuse, need, problems = plan_requirements(bundled)
+    if problems:
+        return False, "\n".join(problems)
+    _log(
+        "Provided by QGIS (not installed again): "
+        + ", ".join(f"{n} {v}" for n, v in reuse.items()),
+        Qgis.Info,
+    )
+    _log("To install: " + ", ".join(f"{n}{s}" for n, s in need), Qgis.Info)
 
-    cmd = (
-        [
-            python,
-            "-m",
-            "pip",
-            "install",
-            "--upgrade",
-            "--no-warn-script-location",
-            "--disable-pip-version-check",
-            "--prefer-binary",
-        ]
-        + target_flags
-        + _pip_ssl_flags()
-        + _pip_proxy_flags()
-        + specs
+    site_packages = get_venv_site_packages()
+    os.makedirs(site_packages, exist_ok=True)
+    env = _get_base_python_env() if target_mode else _get_clean_env_for_pip()
+    try:
+        import site
+
+        if getattr(site, "ENABLE_USER_SITE", False):
+            # Keep pip's view of installed packages equal to what this
+            # QGIS process can import.
+            env.pop("PYTHONNOUSERSITE", None)
+        elif not target_mode:
+            env["PYTHONNOUSERSITE"] = "1"
+    except Exception:
+        pass
+    common = (
+        ["--disable-pip-version-check", "--prefer-binary"] + _pip_ssl_flags() + _pip_proxy_flags()
     )
 
-    os.makedirs(CACHE_DIR, exist_ok=True)
-    fd, out_path = tempfile.mkstemp(suffix="_qmaxent_pip.txt", dir=CACHE_DIR)
-    os.close(fd)
+    resolve_specs = [f"{n}{s}" for n, s in need if _norm_name(n) not in NO_DEPS_PACKAGES]
+    direct_pins = [f"{n}{s}" for n, s in need if _norm_name(n) in NO_DEPS_PACKAGES]
 
-    try:
-        with open(out_path, "w", encoding="utf-8", errors="replace") as out_f:
-            proc = subprocess.Popen(
-                cmd,
-                stdout=out_f,
-                stderr=subprocess.STDOUT,
-                env=env,
-                **kwargs,
-            )
-
-        start = time.monotonic()
-        last_pos = 0
-        # Phase milestones used to map pip log lines to progress bar values.
-        # pip's installation has roughly four observable phases:
-        #   Collecting/Downloading metadata     →  ~25%
-        #   Downloading wheel files             →  ~50%
-        #   Building wheels (if any)            →  ~70%
-        #   Installing collected packages       →  ~85%
-        # We watch for these tokens in the pip output and step the bar to
-        # the matching milestone, so the user sees real progress instead
-        # of a time-based extrapolation that stalls near 90%.
-        phase_pct = 15
-
-        while proc.poll() is None:
-            if cancel_check and cancel_check():
-                proc.terminate()
-                try:
-                    proc.wait(timeout=10)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                return False, "Installation cancelled"
-
-            time.sleep(2)
-            elapsed = int(time.monotonic() - start)
-
-            try:
-                with open(out_path, "r", encoding="utf-8", errors="replace") as f:
-                    f.seek(last_pos)
-                    chunk = f.read(4096)
-                    last_pos = f.tell()
-                if chunk.strip() and progress_callback:
-                    last_line = chunk.strip().splitlines()[-1]
-                    # Phase-based step ups (only ratchet upward).
-                    chunk_l = chunk.lower()
-                    if "successfully installed" in chunk_l:
-                        phase_pct = max(phase_pct, 90)
-                    elif "installing collected packages" in chunk_l:
-                        phase_pct = max(phase_pct, 85)
-                    elif "building wheel" in chunk_l or "running setup.py" in chunk_l:
-                        phase_pct = max(phase_pct, 70)
-                    elif "downloading " in chunk_l:
-                        phase_pct = max(phase_pct, 50)
-                    elif "collecting " in chunk_l:
-                        phase_pct = max(phase_pct, 25)
-                    # Within a phase, time-based extrapolation gives some
-                    # micro-progress so the bar isn't completely static.
-                    time_floor = min(15 + int(elapsed * 0.4), 88)
-                    pct = max(phase_pct, time_floor)
-                    pct = min(pct, 90)  # leave 90+ for post-pip steps
-                    progress_callback(pct, last_line[:100])
-            except Exception:
-                pass
-
-        proc.wait(timeout=30)
-
-        try:
-            with open(out_path, "r", encoding="utf-8", errors="replace") as f:
-                output = f.read()
-        except Exception:
-            output = ""
-
-        if proc.returncode != 0:
-            _log(f"pip failed:\n{output[-2000:]}", Qgis.Critical)
-            if _is_ssl_error(output):
-                return False, "Installation failed: SSL certificate error"
-            if _is_network_error(output):
-                return False, "Installation failed: network error"
-            return False, (f"pip failed (exit {proc.returncode}): {output[-400:]}")
-
-        _log("All packages installed", Qgis.Success)
+    pins: List[str] = []
+    if resolve_specs:
         if progress_callback:
-            progress_callback(92, "Packages installed")
+            progress_callback(15, "Checking which packages QGIS already provides...")
+        report_path = os.path.join(VENV_DIR, "pip_report.json")
+        skip = [n for n, _ in need]
+        # First every package QGIS ships is pinned. Some Linux system
+        # packages carry a version pip cannot work with (kiwisolver
+        # "0.0.0" on Ubuntu 24.04), which makes that impossible; then
+        # only the packages QMaxent itself uses from QGIS, and numpy,
+        # stay pinned and such helpers may be installed again.
+        core_only = sorted(set(reuse) | _NEVER_SHADOW)
+        rc, output = 1, ""
+        for only in (None, core_only):
+            constraints = _write_constraints(bundled, skip=skip, only=only)
+            try:
+                os.remove(report_path)
+            except OSError:
+                pass
+            cmd = (
+                [python, "-m", "pip", "install", "--dry-run", "--report", report_path]
+                + ["-c", constraints]
+                + common
+                + resolve_specs
+            )
+            rc, output = _run_pip(
+                cmd, env, progress_callback, cancel_check, 15, 30, "resolve (dry run)"
+            )
+            if rc is None:
+                return False, "Installation cancelled"
+            if rc == 0 or "ResolutionImpossible" not in (output or ""):
+                break
+            if only is None:
+                _log(
+                    "pip could not keep every QGIS package pinned; "
+                    "retrying with the core packages only",
+                    Qgis.Warning,
+                )
+        if rc != 0:
+            return False, _pip_failure_message(rc, output)
+        try:
+            pins = _pins_from_report(report_path, bundled)
+        except Exception as e:
+            return False, f"Could not read pip's install plan: {e}"
+
+    pins += direct_pins
+    plan = {
+        "qmaxent_install_logic": _INSTALL_LOGIC_VERSION,
+        "python": sys.version.split()[0],
+        "provided_by_qgis": reuse,
+        "installed_by_qmaxent": pins,
+    }
+    try:
+        with open(INSTALL_PLAN_FILE, "w", encoding="utf-8") as f:
+            json.dump(plan, f, indent=2)
+    except OSError as e:
+        _log(f"Could not write install plan: {e}", Qgis.Warning)
+
+    if not pins:
+        if progress_callback:
+            progress_callback(92, "Nothing to install")
         return True, "Dependencies installed"
 
+    _log(f"Installing {len(pins)} packages: {', '.join(pins)}", Qgis.Info)
+    if progress_callback:
+        progress_callback(30, f"Installing {len(pins)} packages...")
+    cmd = (
+        [python, "-m", "pip", "install", "--no-deps", "--upgrade", "--no-warn-script-location"]
+        + (["--target", site_packages] if target_mode else [])
+        + common
+        + pins
+    )
+    rc, output = _run_pip(cmd, env, progress_callback, cancel_check, 30, 90, "install")
+    if rc is None:
+        return False, "Installation cancelled"
+    if rc != 0:
+        return False, _pip_failure_message(rc, output)
+
+    _log("All packages installed", Qgis.Success)
+    if progress_callback:
+        progress_callback(92, "Packages installed")
+    return True, "Dependencies installed"
+
+
+def install_dependencies(
+    progress_callback: Optional[Callable[[int, str], None]] = None,
+    cancel_check: Optional[Callable[[], bool]] = None,
+) -> Tuple[bool, str]:
+    """Install the packages QMaxent needs.
+
+    Only what QGIS does not already provide, see ``_install_missing``.
+    """
+    if not venv_exists():
+        return False, "Venv does not exist"
+
+    try:
+        return _install_missing(progress_callback, cancel_check)
     except subprocess.TimeoutExpired:
         return False, "Installation timed out"
     except Exception as e:
         return False, f"Error during installation: {e}"
-    finally:
-        try:
-            os.remove(out_path)
-        except OSError:
-            pass
 
 
 # ---------------------------------------------------------------------------
@@ -878,7 +1339,11 @@ def _quick_check() -> Tuple[bool, str]:
     site_packages = get_venv_site_packages()
     if not os.path.exists(site_packages):
         return False, "site-packages not found"
-    for pkg_dir in ("elapid", "rasterio", "geopandas"):
+    # Packages that QGIS provides are not in this folder; the engine
+    # always is, and the plan file is written by a finished resolve.
+    if not os.path.isfile(INSTALL_PLAN_FILE):
+        return False, "install plan not found"
+    for pkg_dir in ("elapid",):
         if not os.path.exists(os.path.join(site_packages, pkg_dir)):
             return False, f"{pkg_dir} not found"
     return True, "packages present"
@@ -902,6 +1367,8 @@ def get_venv_status() -> Tuple[bool, str]:
 # ---------------------------------------------------------------------------
 # Full orchestration
 # ---------------------------------------------------------------------------
+
+INSTALLED_RESTART_MESSAGE = "Installed. Restart QGIS to finish."
 
 
 def create_venv_and_install(
@@ -941,7 +1408,75 @@ def create_venv_and_install(
         return False, f"Verification failed: {msg}"
 
     _write_deps_hash()
+
+    # Last step: the same imports inside this QGIS process. A separate
+    # process cannot tell whether the packages fit what QGIS has loaded.
+    if progress_callback:
+        progress_callback(99, "Checking inside QGIS...")
+    reset_runtime_check()
+    state, detail = check_runtime(force=True)
+    if state == RUNTIME_RESTART:
+        return True, INSTALLED_RESTART_MESSAGE
+    if state != RUNTIME_OK:
+        return False, f"Installed, but a package does not load inside QGIS ({detail})"
     return True, "QMaxent environment ready"
+
+
+def describe_dependencies() -> dict:
+    """What the setup panel tells the user about the packages.
+
+    ``mode`` is always "reuse": QGIS's own packages are used and only
+    the missing ones are installed.
+    """
+    reuse, install, problems = plan_requirements()
+    return {
+        "mode": "reuse",
+        "reuse": reuse,
+        "install": [f"{n} {s[2:]}" if s.startswith("==") else n for n, s in install],
+        "problems": problems,
+    }
+
+
+def find_legacy_folders() -> List[str]:
+    """Package folders written by QMaxent 0.2.0 or earlier.
+
+    Those versions kept every package (about 590 MB) in ``venv_pyX.Y``.
+    This version uses ``env_pyX.Y_np…`` and never reads the old folder,
+    so it only takes up disk space. Only the active package location
+    (CACHE_DIR) is searched. Folders for another numpy line (``env_…``)
+    are not listed: another QGIS install on the same computer may be
+    using them.
+    """
+    out = []
+    try:
+        names = sorted(os.listdir(CACHE_DIR))
+    except OSError:
+        return out
+    for name in names:
+        full = os.path.join(CACHE_DIR, name)
+        if name.startswith("venv_py") and os.path.isdir(full):
+            if not _same_path(full, VENV_DIR):
+                out.append(full)
+    return out
+
+
+def remove_legacy_folders() -> Tuple[List[str], List[Tuple[str, str]]]:
+    """Delete the folders from find_legacy_folders().
+
+    Returns ``(removed, failed)``; ``failed`` holds ``(path, reason)``.
+    A folder whose packages are loaded in this QGIS session (plugin
+    upgraded without a restart) cannot be deleted until QGIS restarts.
+    """
+    removed, failed = [], []
+    for path in find_legacy_folders():
+        try:
+            shutil.rmtree(path)
+            removed.append(path)
+            _log(f"Removed old package folder: {path}", Qgis.Info)
+        except Exception as e:
+            failed.append((path, str(e).splitlines()[0][:200] if str(e) else type(e).__name__))
+            _log(f"Could not remove old package folder {path}: {e}", Qgis.Warning)
+    return removed, failed
 
 
 def cleanup_sidelined_venvs() -> int:
@@ -1007,6 +1542,7 @@ def remove_venv() -> Tuple[bool, str]:
          ``.pyd``\u2009s stay until QGIS restarts, when
          ``cleanup_sidelined_venvs()`` finishes the job.
     """
+    reset_runtime_check()
     if not os.path.exists(VENV_DIR):
         return True, "Venv does not exist"
 
