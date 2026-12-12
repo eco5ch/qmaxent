@@ -475,12 +475,49 @@ def _get_linux_system_python() -> Optional[str]:
     return None
 
 
+def _get_qgis_python_macos() -> Optional[str]:
+    """Find the Python interpreter inside QGIS.app.
+
+    Inside a running QGIS ``sys.executable`` is the application binary,
+    not Python, so it is only used when its name says it is a Python.
+    The interpreter sits next to it (``Contents/MacOS/python``, dmg
+    builds of QGIS 3.44) or under ``bin`` (earlier packages).
+    """
+    v = f"{sys.version_info.major}.{sys.version_info.minor}"
+    names = ("python", "python3", f"python{v}")
+    candidates: List[str] = []
+    exe = sys.executable or ""
+    if os.path.basename(exe).lower().startswith("python"):
+        candidates.append(exe)
+    folders = []
+    if exe:
+        folders += [os.path.dirname(exe), os.path.join(os.path.dirname(exe), "bin")]
+    for prefix in (sys.prefix, getattr(sys, "base_prefix", sys.prefix)):
+        folders += [
+            os.path.join(prefix, "bin"),
+            os.path.join(prefix, "..", "MacOS"),
+            os.path.join(prefix, "..", "MacOS", "bin"),
+        ]
+    for folder in folders:
+        for name in names:
+            c = os.path.normpath(os.path.join(folder, name))
+            if c not in candidates:
+                candidates.append(c)
+    for c in candidates:
+        if os.path.isfile(c):
+            py = _verify_python(c)
+            if py:
+                return py
+    _log("Python not found in QGIS.app. Candidates tried: " + ", ".join(candidates), Qgis.Warning)
+    return None
+
+
 def _get_python_for_venv() -> str:
     """Return the real Python interpreter for creating venvs.
 
     Windows → sys.prefix/python.exe   (NOT sys.executable = qgis-bin.exe)
     Linux   → system python3 with venv module
-    macOS   → sys.executable (works correctly on Mac QGIS)
+    macOS   → the Python inside QGIS.app (see _get_qgis_python_macos)
     """
     if sys.platform == "win32":
         py = _get_qgis_python_windows()
@@ -493,10 +530,13 @@ def _get_python_for_venv() -> str:
         )
 
     if sys.platform == "darwin":
-        py = _verify_python(sys.executable)
+        py = _get_qgis_python_macos()
         if py:
             return py
-        raise RuntimeError(f"sys.executable is not a working Python on macOS: {sys.executable}")
+        raise RuntimeError(
+            "Could not find the Python interpreter inside QGIS.app.\n"
+            f"sys.executable = {sys.executable}\nsys.prefix = {sys.prefix}"
+        )
 
     # Linux
     py = _get_linux_system_python()
@@ -551,17 +591,23 @@ def _use_target_mode() -> bool:
     ("returned non-zero exit status 1") and installation stops before any
     package is downloaded. QMaxent only ever *imports* the packages in
     process (``ensure_venv_packages_available`` puts site-packages on
-    sys.path), so a venv interpreter is not needed on Windows. Linux and
-    macOS keep a venv, created with ``--system-site-packages`` so that it
-    sees the packages of the QGIS Python; only the missing packages are
-    installed into it (see ``_install_missing``).
+    sys.path), so a venv interpreter is not needed on Windows.
+
+    macOS uses the same mode: the Python inside QGIS.app (universal dmg
+    builds of QGIS 3.44) cannot bootstrap a venv either (``ensurepip``
+    fails in the new environment), while its own pip works.
+
+    Linux keeps a venv, created with ``--system-site-packages`` so that
+    it sees the packages of the QGIS Python; only the missing packages
+    are installed into it (see ``_install_missing``). A distribution
+    Python often has no pip of its own, which the venv provides.
 
     Set QMAXENT_FORCE_VENV=1 to restore the old behaviour.
     QMAXENT_FORCE_TARGET=1 selects this mode on any platform (tests).
     """
     if os.environ.get("QMAXENT_FORCE_TARGET") == "1":
         return True
-    return sys.platform == "win32" and os.environ.get("QMAXENT_FORCE_VENV") != "1"
+    return sys.platform in ("win32", "darwin") and os.environ.get("QMAXENT_FORCE_VENV") != "1"
 
 
 # Package folder, keyed by the numpy line QGIS ships (see _env_dir_name).

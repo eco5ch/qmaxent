@@ -227,7 +227,7 @@ class SetupDockWidget(QDockWidget):
                     + "<br>&nbsp;&nbsp;"
                     + ", ".join(info["install"])
                 )
-            if sys.platform == "win32":
+            if sys.platform in ("win32", "darwin"):
                 parts.append(tr("Approximate size: ~150 MB"))
             else:
                 parts.append(tr("Approximate size: ~350 MB"))
