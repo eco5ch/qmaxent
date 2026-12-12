@@ -29,11 +29,6 @@ identifiers:
   - type: doi
     value: 10.5281/zenodo.20259145
     description: "Concept DOI (all versions): Zenodo archive of the QMaxent source code."
-  # Version-specific DOI for v0.2.0. Use this for citations that must
-  # pin a specific, immutable archive state.
-  - type: doi
-    value: 10.5281/zenodo.23771737
-    description: "Version DOI for v0.2.0."
 abstract: >
   QMaxent integrates the elapid Python library into QGIS to provide
   Maxent-style species distribution modeling (SDM) without leaving the

@@ -136,7 +136,7 @@ the metadata below.
 
 > Yu, B.-H. (2026). *QMaxent: A QGIS plugin for Maxent species
 > distribution modeling* (Version 0.2.1) [Computer software].
-> Zenodo. https://doi.org/10.5281/zenodo.23771737
+> Zenodo. https://doi.org/10.5281/zenodo.20259145
 
 **BibTeX**
 
@@ -147,7 +147,7 @@ the metadata below.
   version = {0.2.1},
   date    = {2026-12-12},
   url     = {https://github.com/osgeokr/qmaxent},
-  doi     = {10.5281/zenodo.23771737},
+  doi     = {10.5281/zenodo.20259145},
   license = {MIT}
 }
 ```
