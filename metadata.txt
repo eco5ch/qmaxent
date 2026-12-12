@@ -78,49 +78,30 @@ about=QMaxent runs the full Maxent SDM workflow inside QGIS, integrating
     own folder (about 150 MB on Windows), so QGIS itself is not
     changed.
 changelog=0.2.1
+    After updating, click Install / Update Dependencies once. The
+    folder of 0.2.0 (venv_py3.12, about 590 MB) can then be removed
+    from the Dependencies panel. Fitted models are unchanged.
     Installation
     - Fix: training could stop with "module 'numpy' has no attribute
-      'long'" (or a similar import error) after a successful
-      installation, when the packages installed by QMaxent did not match
-      the NumPy that QGIS had already loaded (seen on Windows and on
-      Ubuntu). QMaxent now uses the packages QGIS provides (NumPy,
-      SciPy, pandas, GeoPandas, pyproj, Matplotlib ...) and installs
-      only the missing ones (elapid, scikit-learn, rasterio, rtree,
-      tqdm ...), in versions that match them. On Windows the QMaxent
-      package folder takes about 150 MB instead of 590 MB.
-    - After updating from 0.2.0, click Install / Update Dependencies
-      once. The packages go to a new folder; the old one can be removed
-      from the Dependencies panel.
-    - The Dependencies panel opens automatically when something is
-      missing, lists what is used from QGIS and what QMaxent installed,
-      and Run / Export / Load model explain what to do instead of
-      failing with a Python error.
+      'long'". QMaxent now uses the packages QGIS provides and installs
+      only the missing ones (about 150 MB on Windows).
+    - Fix (macOS): dependency installation failed with the QGIS 3.44
+      dmg builds. macOS now installs the same way as Windows.
+    - Problems are explained in the Dependencies panel instead of
+      ending in a Python error.
     Harmonize Rasters
-    - Fix: a raster without a NoData value that had to be reprojected
-      got zeros outside its footprint, and these were read as data. A
-      NoData value is now assigned and reported.
-    - Fix: harmonized files keep the name of their input. Choosing the
-      folder that holds the originals as the output folder, instead of
-      the default (qmaxent_harmonized), overwrote the originals. This
-      is now refused before anything is written.
-    - Fix: two rasters with the same file name in different folders
-      ended up as one output file. Layers with the same name now have
-      to be renamed first (the same check as before training); files
-      that only share a file name are written as bio1.tif, bio1_2.tif.
-    - Harmonized layers keep the names of the original layers instead
-      of taking the name of the output file.
-    - The status line names the raster used as the target grid (the
-      first in the list).
+    - Fix: rasters without a NoData value got zeros outside their
+      footprint after reprojection.
+    - Fix: choosing the folder of the originals as the output folder
+      overwrote them. This is now refused.
+    - Layers with the same name must be renamed first; harmonized
+      layers keep their names.
     Training
-    - Fix: with Geographic K-Fold, Jackknife drew its own folds instead
-      of using the folds of the cross-validation. It now uses the same
-      folds, so Jackknife test AUC values differ from 0.2.0. Model
-      coefficients, AUC, thresholds and permutation importance are
-      unchanged.
-    - Fix: two predictors with the same layer name stopped training with
-      a pandas error. A message now names the duplicated layers.
-    - The mouse wheel no longer changes combo boxes and spin boxes that
-      do not have keyboard focus.
+    - Fix: Geographic K-Fold Jackknife now uses the cross-validation
+      folds, so its test AUC values differ from 0.2.0.
+    - Fix: two predictors with the same layer name are reported before
+      training starts.
+    - The mouse wheel no longer changes unfocused settings.
     0.2.0
     Installation and robustness
     - Fix: dependency installation failed on QGIS 3.44.15+ for Windows
