@@ -26,6 +26,16 @@ QMaxent package folder instead, without a virtual environment. Upgrade
 the plugin and click **Install / Update Dependencies** again. See
 [Dependencies](dependencies.md#where-the-packages-are-installed).
 
+### "module 'numpy' has no attribute 'long'" when training starts
+
+This is QMaxent 0.2.0 on a QGIS that ships NumPy 1.x (for example the
+QGIS 3.44.3 Windows installer). The plugin installed a newer SciPy that
+does not fit the NumPy that QGIS had already loaded. QMaxent 0.2.1 uses
+the packages QGIS provides and installs only the missing ones in
+matching versions. Upgrade the plugin and click **Install / Update
+Dependencies** once. See
+[Dependencies](dependencies.md#what-qmaxent-uses-and-what-it-installs).
+
 ### "Could not find a version that satisfies the requirement elapid"
 
 This usually means the QGIS Python is older than 3.9. QMaxent requires

@@ -145,7 +145,7 @@ the metadata below.
   author  = {Yu, Byeong-Hyeok},
   title   = {{QMaxent: A QGIS plugin for Maxent species distribution modeling}},
   version = {0.2.1},
-  date    = {2026-10-29},
+  date    = {2026-12-12},
   url     = {https://github.com/osgeokr/qmaxent},
   doi     = {10.5281/zenodo.23771737},
   license = {MIT}

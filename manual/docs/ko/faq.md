@@ -20,10 +20,17 @@ QGIS를 설치하세요.
 
 QGIS 3.44.15 이상의 Windows판에서 v0.1.x의 의존성 설치가 가상환경 안의
 `ensurepip` 단계에서 멈추던 문제입니다. v0.2.0은 Windows에서 가상환경을 만들지 않고
-QGIS 자체 pip로 QMaxent 패키지 폴더(`%USERPROFILE%\.qgis_qmaxent\venv_py3.12\Lib\site-packages`
-처럼 QGIS의 Python 버전을 따름)에 설치하므로 이 오류가 생기지 않습니다. 플러그인을
+QGIS 자체 pip로 QMaxent 패키지 폴더(`%USERPROFILE%\.qgis_qmaxent` 안)에 설치하므로 이 오류가 생기지 않습니다. 플러그인을
 업데이트한 뒤 의존성을 다시 설치하세요. 환경변수 `QMAXENT_FORCE_VENV=1` 이 설정되어
 있다면 해제하세요([의존성 관리](dependencies.md) 참고).
+
+### 학습을 시작하면 "module 'numpy' has no attribute 'long'"
+
+NumPy 1.x가 들어 있는 QGIS(예: QGIS 3.44.3 Windows 설치본)에서 v0.2.0을 쓸 때 생기는
+오류입니다. 플러그인이 설치한 새 SciPy가 QGIS가 이미 불러온 NumPy와 맞지 않습니다.
+v0.2.1은 QGIS가 가진 패키지를 그대로 쓰고 없는 것만 맞는 버전으로 설치합니다.
+플러그인을 업데이트한 뒤 **의존성 설치 / 업데이트**를 한 번 누르세요
+([의존성 관리](dependencies.md) 참고).
 
 ### "Could not find a version that satisfies the requirement elapid"
 

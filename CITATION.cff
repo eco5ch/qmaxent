@@ -9,7 +9,7 @@ authors:
     affiliation: Korea National Park Service
     # orcid: "https://orcid.org/0000-0000-0000-0000"  # TODO: fill in
 version: 0.2.1
-date-released: 2026-10-29
+date-released: 2026-12-12
 license: MIT
 repository-code: "https://github.com/osgeokr/qmaxent"
 url: "https://osgeokr.github.io/qmaxent/"

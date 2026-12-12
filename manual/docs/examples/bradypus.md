@@ -12,11 +12,10 @@ academically — a complete Bradypus habitat-suitability model.
 
 ## 0. Before you start: dependencies
 
-QMaxent installs its third-party Python libraries (elapid, rasterio,
-geopandas, scikit-learn, scipy, numpy, matplotlib) into an isolated
-package folder so they cannot conflict with QGIS's own Python (a
-virtual environment on Linux and macOS; on Windows, a package folder
-filled by the QGIS Python's own pip, see
+QMaxent uses the Python packages that QGIS already provides (NumPy,
+SciPy, pandas and others) and installs only the missing ones (elapid,
+scikit-learn and, depending on your QGIS, rasterio and a few more) into
+its own package folder, in versions that match the QGIS packages (see
 [Dependencies](../dependencies.md)).
 The first time you open the plugin, you are invited to perform a
 one-time install:

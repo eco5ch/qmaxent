@@ -12,10 +12,10 @@
 
 ## 0. 시작 전에 — 의존성
 
-QMaxent는 사용하는 Python 라이브러리(elapid, rasterio, geopandas,
-scikit-learn, scipy, numpy, matplotlib)를 QGIS의 시스템 Python과 분리
-되는 가상환경(venv) 안에 설치합니다. 플러그인을 처음 실행할 때 일회성
-설치 다이얼로그가 열립니다.
+QMaxent는 QGIS에 이미 들어 있는 Python 패키지(NumPy, SciPy, pandas 등)를
+그대로 쓰고, 없는 패키지(elapid, scikit-learn 등)만 QGIS의 패키지와 맞는
+버전으로 QMaxent 전용 폴더에 설치합니다. 플러그인을 처음 실행할 때 일회성
+설치 패널이 열립니다.
 
 ![QMaxent — Dependencies 다이얼로그, 의존성 미설치 상태](../images/ui/dialog-dependencies.png)
 
@@ -26,7 +26,7 @@ downloading, building, installing) 진행률이 표시되고, 완료되면 아�
 
 ![QMaxent — Dependencies 다이얼로그, 환경 준비 완료](../images/ui/dialog-dependencies-installed.png)
 
-QGIS 메이저 버전 업그레이드 등으로 venv를 다시 만들고 싶다면 같은
+QGIS 메이저 버전 업그레이드 등으로 패키지 폴더를 다시 만들고 싶다면 같은
 다이얼로그의 **Remove Environment** 버튼을 누르면 깨끗하게 초기화할 수
 있습니다.
 
