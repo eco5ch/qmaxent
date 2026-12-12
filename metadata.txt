@@ -99,12 +99,18 @@ changelog=0.2.1
     - Fix: a raster without a NoData value that had to be reprojected
       got zeros outside its footprint, and these were read as data. A
       NoData value is now assigned and reported.
-    - Fix: choosing the input folder as the output folder overwrote the
-      original rasters. This is now refused before anything is written.
-    - Fix: rasters with the same file name in different folders were
-      written to one output file. Outputs now get distinct names.
-    - The output folder is created if it does not exist. The status line
-      names the raster used as the target grid (the first in the list).
+    - Fix: harmonized files keep the name of their input. Choosing the
+      folder that holds the originals as the output folder, instead of
+      the default (qmaxent_harmonized), overwrote the originals. This
+      is now refused before anything is written.
+    - Fix: two rasters with the same file name in different folders
+      ended up as one output file. Layers with the same name now have
+      to be renamed first (the same check as before training); files
+      that only share a file name are written as bio1.tif, bio1_2.tif.
+    - Harmonized layers keep the names of the original layers instead
+      of taking the name of the output file.
+    - The status line names the raster used as the target grid (the
+      first in the list).
     Training
     - Fix: with Geographic K-Fold, Jackknife drew its own folds instead
       of using the folds of the cross-validation. It now uses the same

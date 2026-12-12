@@ -137,7 +137,9 @@ def plan_output_paths(raster_paths: list, output_dir: str) -> list:
         from two sources) get different output names (bio1.tif,
         bio1_2.tif). They used to be written to one file, so the second
         raster silently replaced the first and the model was fitted
-        with the same layer twice.
+        with the same layer twice. This only keeps the files apart:
+        the dock gives the harmonized layers the names of the original
+        layers, and refuses to start when two layers share a name.
       * An output never has the path of an input. Choosing the folder
         that holds the originals used to overwrite them.
     """

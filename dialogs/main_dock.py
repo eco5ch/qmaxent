@@ -582,6 +582,20 @@ class QMaxentMainDock(QDockWidget):
         name_lbl.setStyleSheet("QLabel#qmaxentRasterRowLabel { background: transparent; }")
         row_l.addWidget(name_lbl, stretch=1)
 
+        # Follow a rename in the QGIS Layers panel. The layer name is
+        # the variable name, and the duplicate-name warning asks the
+        # user to rename a layer; the row has to show the new name.
+        lyr = QgsProject.instance().mapLayer(layer_id) if layer_id else None
+        if lyr is not None and display_text is None:
+
+            def _follow_rename(lbl=name_lbl, layer=lyr):
+                try:
+                    lbl.setText(layer.name())
+                except RuntimeError:
+                    pass  # the row was removed
+
+            lyr.nameChanged.connect(_follow_rename)
+
         toggle = QPushButton()
         toggle.setCheckable(True)
         toggle.setChecked(bool(is_categorical))
@@ -2873,6 +2887,13 @@ class QMaxentMainDock(QDockWidget):
         layers = self._get_raster_layers()
         if not layers:
             return
+        # The harmonized copies keep the layer names (the variable
+        # names of the model), so the names have to be unique here for
+        # the same reason as at training time. Writing bio1.tif and
+        # bio1_2.tif and carrying on would put a name into the model
+        # that the user never chose.
+        if self._stop_on_duplicate_names(layers, tr("Harmonize Rasters")):
+            return
         paths = [layer_to_path(lyr) for lyr in layers]
 
         # Categorical flags from the per-raster dropdowns; used so the
@@ -3054,7 +3075,11 @@ class QMaxentMainDock(QDockWidget):
         Each harmonized output is loaded into the QGIS project as a
         new raster layer (so the user can inspect it on the map) and
         replaces the corresponding row in the raster list while
-        preserving each row's continuous/categorical setting.
+        preserving each row's continuous/categorical setting and its
+        layer name. The layer name is the variable name in the model;
+        a layer the user renamed in QGIS (or two files called bio1.tif
+        that were named bio1_current / bio1_future) must not fall back
+        to the name of the output file.
 
         When ``remove_originals`` is True (the v0.1.7 default chosen
         by the "Replace" dialog button), the original unaligned
@@ -3069,16 +3094,26 @@ class QMaxentMainDock(QDockWidget):
         # Read existing categorical settings AND layer IDs before we
         # overwrite the list. The IDs are what we need to remove the
         # originals from the QGIS project.
+        # Only rows whose layer is still in the project were harmonized
+        # (see _get_raster_layers), so only those line up with new_paths.
         existing_cats = []
+        existing_names = []
         original_layer_ids = []
         for i in range(self._raster_list.count()):
             item = self._raster_list.item(i)
+            lid = item.data(self._ROLE_LAYER_ID)
+            original_layer_ids.append(lid)
+            old = QgsProject.instance().mapLayer(lid)
+            if old is None:
+                continue
             existing_cats.append(bool(item.data(self._ROLE_IS_CATEG)))
-            original_layer_ids.append(item.data(self._ROLE_LAYER_ID))
+            existing_names.append(old.name())
 
         self._raster_list.clear()
         for i, p in enumerate(new_paths):
             name = os.path.splitext(os.path.basename(p))[0]
+            if i < len(existing_names) and existing_names[i]:
+                name = existing_names[i]
             lyr = QgsRasterLayer(p, name)
             if not lyr.isValid():
                 continue
