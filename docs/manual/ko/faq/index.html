@@ -1072,6 +1072,15 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#module-numpy-has-no-attribute-long" class="md-nav__link">
+    <span class="md-ellipsis">
+      학습을 시작하면 "module 'numpy' has no attribute 'long'"
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#could-not-find-a-version-that-satisfies-the-requirement-elapid" class="md-nav__link">
     <span class="md-ellipsis">
       "Could not find a version that satisfies the requirement elapid"
@@ -1327,6 +1336,15 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#module-numpy-has-no-attribute-long" class="md-nav__link">
+    <span class="md-ellipsis">
+      학습을 시작하면 "module 'numpy' has no attribute 'long'"
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#could-not-find-a-version-that-satisfies-the-requirement-elapid" class="md-nav__link">
     <span class="md-ellipsis">
       "Could not find a version that satisfies the requirement elapid"
@@ -1544,10 +1562,15 @@ QGIS를 설치하세요.</p>
 <h3 id="windows-ensurepip-returned-non-zero-exit-status-1">Windows에서 "ensurepip ... returned non-zero exit status 1"<a class="headerlink" href="#windows-ensurepip-returned-non-zero-exit-status-1" title="Permanent link">&para;</a></h3>
 <p>QGIS 3.44.15 이상의 Windows판에서 v0.1.x의 의존성 설치가 가상환경 안의
 <code>ensurepip</code> 단계에서 멈추던 문제입니다. v0.2.0은 Windows에서 가상환경을 만들지 않고
-QGIS 자체 pip로 QMaxent 패키지 폴더(<code>%USERPROFILE%\.qgis_qmaxent\venv_py3.12\Lib\site-packages</code>
-처럼 QGIS의 Python 버전을 따름)에 설치하므로 이 오류가 생기지 않습니다. 플러그인을
+QGIS 자체 pip로 QMaxent 패키지 폴더(<code>%USERPROFILE%\.qgis_qmaxent</code> 안)에 설치하므로 이 오류가 생기지 않습니다. 플러그인을
 업데이트한 뒤 의존성을 다시 설치하세요. 환경변수 <code>QMAXENT_FORCE_VENV=1</code> 이 설정되어
 있다면 해제하세요(<a href="../dependencies/">의존성 관리</a> 참고).</p>
+<h3 id="module-numpy-has-no-attribute-long">학습을 시작하면 "module 'numpy' has no attribute 'long'"<a class="headerlink" href="#module-numpy-has-no-attribute-long" title="Permanent link">&para;</a></h3>
+<p>NumPy 1.x가 들어 있는 QGIS(예: QGIS 3.44.3 Windows 설치본)에서 v0.2.0을 쓸 때 생기는
+오류입니다. 플러그인이 설치한 새 SciPy가 QGIS가 이미 불러온 NumPy와 맞지 않습니다.
+v0.2.1은 QGIS가 가진 패키지를 그대로 쓰고 없는 것만 맞는 버전으로 설치합니다.
+플러그인을 업데이트한 뒤 <strong>의존성 설치 / 업데이트</strong>를 한 번 누르세요
+(<a href="../dependencies/">의존성 관리</a> 참고).</p>
 <h3 id="could-not-find-a-version-that-satisfies-the-requirement-elapid">"Could not find a version that satisfies the requirement elapid"<a class="headerlink" href="#could-not-find-a-version-that-satisfies-the-requirement-elapid" title="Permanent link">&para;</a></h3>
 <p>QGIS Python이 3.9보다 오래된 경우입니다. QMaxent는 elapid가 설정한
 하한선인 <strong>Python ≥ 3.9</strong>가 필요합니다. QGIS를 <strong>LTR ≥ 3.34</strong> 릴리스로

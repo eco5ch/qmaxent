@@ -1072,6 +1072,15 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#module-numpy-has-no-attribute-long-when-training-starts" class="md-nav__link">
+    <span class="md-ellipsis">
+      "module 'numpy' has no attribute 'long'" when training starts
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#could-not-find-a-version-that-satisfies-the-requirement-elapid" class="md-nav__link">
     <span class="md-ellipsis">
       "Could not find a version that satisfies the requirement elapid"
@@ -1309,6 +1318,15 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#module-numpy-has-no-attribute-long-when-training-starts" class="md-nav__link">
+    <span class="md-ellipsis">
+      "module 'numpy' has no attribute 'long'" when training starts
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#could-not-find-a-version-that-satisfies-the-requirement-elapid" class="md-nav__link">
     <span class="md-ellipsis">
       "Could not find a version that satisfies the requirement elapid"
@@ -1513,6 +1531,14 @@ Windows, where creating a Python virtual environment fails. QMaxent
 QMaxent package folder instead, without a virtual environment. Upgrade
 the plugin and click <strong>Install / Update Dependencies</strong> again. See
 <a href="../dependencies/#where-the-packages-are-installed">Dependencies</a>.</p>
+<h3 id="module-numpy-has-no-attribute-long-when-training-starts">"module 'numpy' has no attribute 'long'" when training starts<a class="headerlink" href="#module-numpy-has-no-attribute-long-when-training-starts" title="Permanent link">&para;</a></h3>
+<p>This is QMaxent 0.2.0 on a QGIS that ships NumPy 1.x (for example the
+QGIS 3.44.3 Windows installer). The plugin installed a newer SciPy that
+does not fit the NumPy that QGIS had already loaded. QMaxent 0.2.1 uses
+the packages QGIS provides and installs only the missing ones in
+matching versions. Upgrade the plugin and click <strong>Install / Update
+Dependencies</strong> once. See
+<a href="../dependencies/#what-qmaxent-uses-and-what-it-installs">Dependencies</a>.</p>
 <h3 id="could-not-find-a-version-that-satisfies-the-requirement-elapid">"Could not find a version that satisfies the requirement elapid"<a class="headerlink" href="#could-not-find-a-version-that-satisfies-the-requirement-elapid" title="Permanent link">&para;</a></h3>
 <p>This usually means the QGIS Python is older than 3.9. QMaxent requires
 <strong>Python ≥ 3.9</strong> because that is the floor elapid sets. Upgrade QGIS to

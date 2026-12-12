@@ -599,9 +599,9 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#what-is-installed" class="md-nav__link">
+  <a href="#what-qmaxent-uses-and-what-it-installs" class="md-nav__link">
     <span class="md-ellipsis">
-      What is installed
+      What QMaxent uses and what it installs
     </span>
   </a>
   
@@ -611,6 +611,15 @@
   <a href="#where-the-packages-are-installed" class="md-nav__link">
     <span class="md-ellipsis">
       Where the packages are installed
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#updating-from-020-or-earlier" class="md-nav__link">
+    <span class="md-ellipsis">
+      Updating from 0.2.0 or earlier
     </span>
   </a>
   
@@ -1235,9 +1244,9 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#what-is-installed" class="md-nav__link">
+  <a href="#what-qmaxent-uses-and-what-it-installs" class="md-nav__link">
     <span class="md-ellipsis">
-      What is installed
+      What QMaxent uses and what it installs
     </span>
   </a>
   
@@ -1247,6 +1256,15 @@
   <a href="#where-the-packages-are-installed" class="md-nav__link">
     <span class="md-ellipsis">
       Where the packages are installed
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#updating-from-020-or-earlier" class="md-nav__link">
+    <span class="md-ellipsis">
+      Updating from 0.2.0 or earlier
     </span>
   </a>
   
@@ -1298,18 +1316,18 @@
 
 
 <h1 id="dependencies">Dependencies<a class="headerlink" href="#dependencies" title="Permanent link">&para;</a></h1>
-<p>QMaxent's modeling engine — the
-<a href="https://github.com/earth-chris/elapid">elapid</a> Python library and its
-companions (<a href="https://rasterio.readthedocs.io/">rasterio</a>,
+<p>QMaxent's modeling engine is the
+<a href="https://github.com/earth-chris/elapid">elapid</a> Python library. It works
+together with <a href="https://rasterio.readthedocs.io/">rasterio</a>,
 <a href="https://geopandas.org/">geopandas</a>,
 <a href="https://scikit-learn.org/">scikit-learn</a>,
-<a href="https://matplotlib.org/">matplotlib</a>) — does not ship with QGIS. The
-first time you use the plugin, you install these dependencies into an
-<strong>isolated, per-plugin package folder</strong> so they do not affect your
-system Python or QGIS itself. On Linux and macOS this folder is a Python
-virtual environment; on Windows it is a plain package folder (see
+<a href="https://matplotlib.org/">matplotlib</a> and the numerical packages NumPy,
+SciPy and pandas. QGIS already ships some of these. QMaxent <strong>uses the
+packages QGIS provides and installs only the missing ones</strong> into its own
+package folder, in versions that match the QGIS packages. Nothing inside
+QGIS or your system Python is changed (see
 <a href="#where-the-packages-are-installed">Where the packages are installed</a>).</p>
-<p>This is a one-time, ~5-minute setup.</p>
+<p>This is a one-time setup that usually takes about a minute.</p>
 <h2 id="step-by-step">Step by step<a class="headerlink" href="#step-by-step" title="Permanent link">&para;</a></h2>
 <h3 id="step-1-open-the-qmaxent-dependencies-panel">Step 1. Open the QMaxent Dependencies panel<a class="headerlink" href="#step-1-open-the-qmaxent-dependencies-panel" title="Permanent link">&para;</a></h3>
 <p>The panel opens by itself right after the plugin is installed. You can
@@ -1326,12 +1344,14 @@ also open it at any time from the menu.</p>
 <li><strong>Environment Status</strong> reads <em>Dependencies not installed</em>.</li>
 <li>Click <strong>Install / Update Dependencies</strong>.</li>
 </ol>
-<p>The packages are downloaded from <a href="https://pypi.org">PyPI</a> into
+<p>The panel lists what will be used from QGIS and what QMaxent installs.
+The missing packages are downloaded from <a href="https://pypi.org">PyPI</a> into
 <code>~/.qgis_qmaxent</code> (<code>%USERPROFILE%\.qgis_qmaxent</code> on Windows), the path
-shown at the bottom of the panel. The download is about 300 to 500 MB
-(about 590 MB on disk). Allow 3 to 8 minutes on a typical broadband
-connection. A progress bar and the package being installed are shown
-below the button while you wait:</p>
+shown at the bottom of the panel. On Windows and macOS this is about
+150 MB on disk; on Linux, where QGIS usually provides fewer of the
+packages, about 350 MB. Allow one to three minutes on a typical
+broadband connection. A progress bar and the package being installed are
+shown below the button while you wait:</p>
 <p><img alt="QMaxent Dependencies panel while the packages are being installed" class="qm-shot" src="../images/steps/en/d02_deps_installing.png" width="380" /></p>
 <h3 id="step-3-check-that-the-environment-is-ready">Step 3. Check that the environment is ready<a class="headerlink" href="#step-3-check-that-the-environment-is-ready" title="Permanent link">&para;</a></h3>
 <p><img alt="QMaxent Dependencies panel after the installation, with the green ready status" class="qm-shot" src="../images/steps/en/d03_deps_ready.png" width="380" /></p>
@@ -1361,31 +1381,87 @@ below the button while you wait:</p>
 <td>✗ <strong>Dependencies need updating</strong></td>
 <td>The package list or the installation method changed with a plugin upgrade. Click <strong>Install / Update Dependencies</strong> again</td>
 </tr>
+<tr>
+<td>⚠ <strong>Installed. Restart QGIS to finish.</strong></td>
+<td>The packages are installed, but packages of an earlier QMaxent version are still loaded in this QGIS session (for example right after a plugin upgrade). Restart QGIS once; nothing else has to be installed</td>
+</tr>
 </tbody>
 </table>
-<h2 id="what-is-installed">What is installed<a class="headerlink" href="#what-is-installed" title="Permanent link">&para;</a></h2>
-<p>QMaxent installs the following packages and their transitive dependencies:</p>
+<p>After installing, QMaxent also imports the packages inside the running
+QGIS. <strong>Run Maxent</strong>, the export and <strong>Load existing model</strong> repeat this
+check and tell you what to do (install, repair or restart) instead of
+stopping with a Python error.</p>
+<h2 id="what-qmaxent-uses-and-what-it-installs">What QMaxent uses and what it installs<a class="headerlink" href="#what-qmaxent-uses-and-what-it-installs" title="Permanent link">&para;</a></h2>
+<p>QMaxent needs the following packages. The Dependencies panel shows, for
+your QGIS, which of them come from QGIS and which QMaxent installed.</p>
 <ul>
-<li><strong><a href="https://github.com/earth-chris/elapid">elapid</a></strong> — the Maxent engine
+<li><strong><a href="https://github.com/earth-chris/elapid">elapid</a></strong>: the Maxent engine
     (maxnet algorithm, spatial cross-validation, projection); see
-    Anderson (2023).</li>
-<li><strong><a href="https://rasterio.readthedocs.io/">rasterio</a></strong> — raster I/O.</li>
-<li><strong><a href="https://geopandas.org/">geopandas</a></strong> — vector I/O for presence
-    points.</li>
-<li><strong><a href="https://scikit-learn.org/">scikit-learn</a></strong> — cross-validation, ROC,
-    AUC; see Pedregosa et al. (2011).</li>
-<li><strong><a href="https://scipy.org/">scipy</a></strong> + <strong><a href="https://numpy.org/">numpy</a></strong> —
+    Anderson (2023). Always installed by QMaxent, pinned to 1.0.3.</li>
+<li><strong><a href="https://scikit-learn.org/">scikit-learn</a></strong>: cross-validation, ROC,
+    AUC; see Pedregosa et al. (2011). Installed by QMaxent (1.5.x, the
+    series elapid 1.0.3 works with).</li>
+<li><strong><a href="https://rasterio.readthedocs.io/">rasterio</a></strong>: raster I/O.</li>
+<li><strong><a href="https://geopandas.org/">geopandas</a></strong>, <strong>pandas</strong>: vector I/O for
+    presence points and tables.</li>
+<li><strong><a href="https://numpy.org/">numpy</a></strong>, <strong><a href="https://scipy.org/">scipy</a></strong>: the
     numerical core; see Harris et al. (2020).</li>
-<li><strong><a href="https://matplotlib.org/">matplotlib</a></strong> — response curves, ROC,
+<li><strong><a href="https://matplotlib.org/">matplotlib</a></strong>: response curves, ROC,
     jackknife plots.</li>
+<li><strong>rtree</strong>, <strong>tqdm</strong>, <strong>openpyxl</strong>, <strong>pyproj</strong> and a few small helper
+    packages.</li>
 </ul>
-<p>These are pinned to versions that QMaxent has been tested against; the
-plugin's release notes record which versions ship with each release.</p>
+<p>Which of these QGIS provides depends on the platform and the QGIS
+version. Examples from QGIS 3.44:</p>
+<table>
+<thead>
+<tr>
+<th>QGIS</th>
+<th>Used from QGIS</th>
+<th>Installed by QMaxent</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Windows installer 3.44.3</td>
+<td>NumPy 1.26, SciPy, pandas, pyproj, Matplotlib, GeoPandas, openpyxl</td>
+<td>elapid, scikit-learn, rasterio 1.4, rtree, tqdm</td>
+</tr>
+<tr>
+<td>Windows installer 3.44.15</td>
+<td>NumPy 2.4, SciPy, pandas, pyproj, Matplotlib, GeoPandas, openpyxl</td>
+<td>elapid, scikit-learn, rasterio 1.5, rtree, tqdm</td>
+</tr>
+<tr>
+<td>macOS dmg 3.44.16</td>
+<td>NumPy 2.5, SciPy, pandas, pyproj, Matplotlib, GeoPandas, rasterio</td>
+<td>elapid, scikit-learn, rtree, tqdm, openpyxl</td>
+</tr>
+<tr>
+<td>Ubuntu 24.04 system packages</td>
+<td>NumPy 1.26, SciPy, pyproj, Matplotlib</td>
+<td>elapid, scikit-learn, rasterio, pandas, GeoPandas, rtree, tqdm, openpyxl</td>
+</tr>
+</tbody>
+</table>
+<div class="admonition note">
+<p class="admonition-title">Why NumPy is never installed a second time</p>
+<p>A running QGIS has already loaded its own NumPy before any plugin
+starts, and a process can hold only one copy of a package. If a
+plugin installs a newer NumPy and SciPy next to them, the new SciPy
+meets the old NumPy and training stops with errors such as
+<em>"module 'numpy' has no attribute 'long'"</em>. QMaxent 0.2.0 could do
+this. From 0.2.1 the packages QGIS ships are pinned while pip
+chooses the versions of the missing ones, so every package fits the
+NumPy that QGIS has loaded.</p>
+</div>
 <h2 id="where-the-packages-are-installed">Where the packages are installed<a class="headerlink" href="#where-the-packages-are-installed" title="Permanent link">&para;</a></h2>
-<p>All dependencies go into one folder per QGIS Python version, inside
+<p>All packages QMaxent installs go into one folder inside
 <code>~/.qgis_qmaxent</code> (<code>%USERPROFILE%\.qgis_qmaxent</code> on Windows). The folder
-name includes the Python version, for example <code>venv_py3.12</code> for the
-Python 3.12 that ships with current QGIS releases.</p>
+name carries the Python version and the NumPy series of your QGIS, for
+example <code>env_py3.12_np1.26</code> or <code>env_py3.12_np2.4</code>. Two QGIS installations
+with different NumPy series therefore keep separate folders and do not
+disturb each other.</p>
 <table>
 <thead>
 <tr>
@@ -1397,33 +1473,49 @@ Python 3.12 that ships with current QGIS releases.</p>
 <tbody>
 <tr>
 <td><strong>Windows</strong></td>
-<td>The QGIS Python's own pip installs the packages into the QMaxent package folder (<code>pip install --target</code>). No separate Python interpreter is created.</td>
-<td><code>%USERPROFILE%\.qgis_qmaxent\venv_py3.12\Lib\site-packages</code></td>
+<td>The QGIS Python's own pip installs the missing packages into the QMaxent package folder (<code>pip install --target</code>). No separate Python interpreter is created.</td>
+<td><code>%USERPROFILE%\.qgis_qmaxent\env_py3.12_np2.4\Lib\site-packages</code></td>
 </tr>
 <tr>
-<td><strong>Linux, macOS</strong></td>
-<td>A Python virtual environment (<code>venv</code>) is created from the QGIS Python, and its pip installs the packages.</td>
-<td><code>~/.qgis_qmaxent/venv_py3.12/lib/python3.12/site-packages</code></td>
+<td><strong>macOS</strong></td>
+<td>Same as Windows, with the pip of the Python inside QGIS.app.</td>
+<td><code>~/.qgis_qmaxent/env_py3.12_np2.5/lib/python3.12/site-packages</code></td>
+</tr>
+<tr>
+<td><strong>Linux</strong></td>
+<td>A Python virtual environment that can see the packages of the QGIS Python is created, and its pip installs the missing packages. A distribution Python often has no pip of its own; the virtual environment provides one. On Debian and Ubuntu this needs the <code>python3-venv</code> package.</td>
+<td><code>~/.qgis_qmaxent/env_py3.12_np1.26/lib/python3.12/site-packages</code></td>
 </tr>
 </tbody>
 </table>
-<p>QMaxent only imports these packages inside QGIS, so on Windows it does
-not need an interpreter of its own. This change was made in 0.2.0: with
-QGIS 3.44.15 and later on Windows, the virtual-environment approach of
-0.1.x stopped with <em>"ensurepip ... returned non-zero exit status 1"</em>
-before any package was downloaded.</p>
+<p>QMaxent only imports these packages inside QGIS, so it does not need an
+interpreter of its own. On Windows, QGIS 3.44.15 and later cannot create
+a working virtual environment (<em>"ensurepip ... returned non-zero exit
+status 1"</em>, changed in 0.2.0), and the same holds for the Python inside
+the macOS QGIS.app (changed in 0.2.1).</p>
 <p>Two environment variables change this behaviour. Set them before you
 start QGIS:</p>
 <ul>
 <li><strong><code>QMAXENT_CACHE_DIR</code></strong>: use another folder instead of
   <code>~/.qgis_qmaxent</code>, for example when your home directory is not
   writable or has little free space.</li>
-<li><strong><code>QMAXENT_FORCE_VENV=1</code></strong>: on Windows, go back to the old
-  virtual-environment method of 0.1.x. Use it only for troubleshooting.</li>
+<li><strong><code>QMAXENT_FORCE_VENV=1</code></strong>: on Windows and macOS, go back to the
+  virtual-environment method. Use it only for troubleshooting.</li>
 </ul>
+<h2 id="updating-from-020-or-earlier">Updating from 0.2.0 or earlier<a class="headerlink" href="#updating-from-020-or-earlier" title="Permanent link">&para;</a></h2>
+<p>After the plugin is updated to 0.2.1, the Dependencies panel opens and
+reads <em>Dependencies not installed</em>, because the packages now go to a new
+folder. Click <strong>Install / Update Dependencies</strong> once. If you had already
+trained a model in the same QGIS session, the panel then reads
+<em>Installed. Restart QGIS to finish.</em>; restart QGIS and continue.</p>
+<p>The package folder of the earlier version (<code>venv_py3.12</code>, about 590 MB)
+is no longer used. It does no harm, and the panel lists it under <strong>Old
+package folder</strong> with a <strong>Remove old folder...</strong> button so that you can
+free the disk space. You are asked to confirm before anything is
+deleted.</p>
 <h2 id="remove-environment">Remove Environment<a class="headerlink" href="#remove-environment" title="Permanent link">&para;</a></h2>
 <p>Use <strong>Remove Environment</strong> to delete the entire QMaxent package folder
-(the virtual environment on Linux and macOS) from disk. You might do this to free disk space, force a
+from disk. The packages that belong to QGIS are not touched. You might do this to free disk space, force a
 fresh re-install when something is broken, or switch to a different
 QMaxent version that pins different package versions.</p>
 <p>After removal, the status banner returns to <em>Dependencies not installed</em>
@@ -1445,6 +1537,14 @@ virtual environment on Windows, then click <strong>Install / Update
 Dependencies</strong> again.</p>
 </details>
 <details class="warning">
+<summary>Training stops with \"module 'numpy' has no attribute 'long'\"</summary>
+<p>This is QMaxent 0.2.0 on a QGIS that ships NumPy 1.x: the plugin
+installed a newer SciPy that does not fit the NumPy QGIS had loaded,
+although the panel reported the environment as ready. Upgrade the
+plugin to 0.2.1 or later and click <strong>Install / Update Dependencies</strong>
+once. No manual steps in the Python console are needed.</p>
+</details>
+<details class="warning">
 <summary>Disk space exhausted during install</summary>
 <p>The installer needs roughly twice the final size as scratch space
 while extracting wheels. Free at least 1 GB on the drive that holds
@@ -1452,8 +1552,9 @@ your home directory before retrying.</p>
 </details>
 <details class="warning">
 <summary>“No module named …” after a successful install</summary>
-<p>Restart QGIS once. Python's import cache occasionally needs a clean
-process to pick up the new environment.</p>
+<p>Restart QGIS once. A package that was loaded from an earlier
+installation stays in memory until the process ends. From 0.2.1 the
+panel says so itself (<em>Installed. Restart QGIS to finish.</em>).</p>
 </details>
 <details class="warning">
 <summary>Plugin starts but Run Maxent button is disabled</summary>
@@ -1463,8 +1564,8 @@ Dependencies</strong> again.</p>
 </details>
 <h2 id="security-note-on-the-package-folder">Security note on the package folder<a class="headerlink" href="#security-note-on-the-package-folder" title="Permanent link">&para;</a></h2>
 <p>QMaxent's package folder is populated only from PyPI, by the QGIS
-Python's pip on Windows and by a standard Python <code>venv</code> on Linux and
-macOS. The plugin does not execute arbitrary code
+Python's pip on Windows and macOS and by a standard Python <code>venv</code> on
+Linux. The plugin does not execute arbitrary code
 from remote sources at runtime. Saved-model files (<code>.pkl</code>) are a separate
 concern; see <a href="../saving-models/">Saving and reusing models</a> for the
 security note on loading pickle files from untrusted sources.</p>
