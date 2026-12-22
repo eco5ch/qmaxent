@@ -31,7 +31,7 @@ QGIS_3_44_15 = {
     "geopandas": "1.1.4",
     "openpyxl": "3.1.5",
 }
-MISSING_IN_QGIS = {"scikit-learn", "rasterio", "rtree", "tqdm", "elapid"}
+MISSING_IN_QGIS = {"scikit-learn", "rasterio", "rtree", "tqdm", "elapid", "earthengine-api"}
 
 
 def test_norm_name():
@@ -45,6 +45,14 @@ def test_bundled_packages_are_reused_not_installed():
         assert not problems
         assert reuse == bundled
         assert {n for n, _ in install} == MISSING_IN_QGIS
+
+
+def test_compatible_earth_engine_client_is_reused():
+    bundled = {**QGIS_3_44_15, "earthengine-api": "1.5.0"}
+    reuse, install, problems = vm.plan_requirements(bundled)
+    assert not problems
+    assert reuse == bundled
+    assert {name for name, _ in install} == MISSING_IN_QGIS - {"earthengine-api"}
 
 
 def test_numpy_is_never_installed_next_to_qgis_numpy():
