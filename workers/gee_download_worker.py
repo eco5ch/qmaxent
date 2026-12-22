@@ -27,11 +27,8 @@ class GeeDownloadWorker(QThread):
     def _sentinel_indices(ee, region, start, end, cloud, composite):
         def mask_clouds(image):
             scl = image.select("SCL")
-            mask = (scl.neq(3).And(scl.neq(8)).And(scl.neq(9))
-                    .And(scl.neq(10)).And(scl.neq(11)))
-            return image.updateMask(mask).divide(10000).copyProperties(
-                image, ["system:time_start"]
-            )
+            mask = scl.neq(3).And(scl.neq(8)).And(scl.neq(9)).And(scl.neq(10)).And(scl.neq(11))
+            return image.updateMask(mask).divide(10000).copyProperties(image, ["system:time_start"])
 
         def add_indices(image):
             ndvi = image.normalizedDifference(["B8", "B4"]).rename("ndvi")
@@ -39,22 +36,23 @@ class GeeDownloadWorker(QThread):
             nbr = image.normalizedDifference(["B8", "B12"]).rename("nbr")
             evi = image.expression(
                 "2.5 * ((nir - red) / (nir + 6 * red - 7.5 * blue + 1))",
-                {"nir": image.select("B8"), "red": image.select("B4"),
-                 "blue": image.select("B2")},
+                {"nir": image.select("B8"), "red": image.select("B4"), "blue": image.select("B2")},
             ).rename("evi")
             return ndvi.addBands(evi).addBands(ndwi).addBands(nbr)
 
-        base_collection = (ee.ImageCollection("COPERNICUS/S2_SR_HARMONIZED")
-                           .filterBounds(region).filterDate(start, end))
+        base_collection = (
+            ee.ImageCollection("COPERNICUS/S2_SR_HARMONIZED")
+            .filterBounds(region)
+            .filterDate(start, end)
+        )
         base_count = int(base_collection.size().getInfo())
         if base_count == 0:
             raise RuntimeError(
-                tr("No Sentinel-2 images intersect the selected area from {start} to {end}.").format(
-                    start=start, end=end)
+                tr(
+                    "No Sentinel-2 images intersect the selected area from {start} to {end}."
+                ).format(start=start, end=end)
             )
-        cloud_collection = base_collection.filter(
-            ee.Filter.lte("CLOUDY_PIXEL_PERCENTAGE", cloud)
-        )
+        cloud_collection = base_collection.filter(ee.Filter.lte("CLOUDY_PIXEL_PERCENTAGE", cloud))
         cloud_count = int(cloud_collection.size().getInfo())
         relaxed = cloud_count == 0
         source_collection = base_collection if relaxed else cloud_collection
@@ -87,21 +85,33 @@ class GeeDownloadWorker(QThread):
                 "elevation": elevation.rename("elevation"),
                 "slope": terrain.select("slope").rename("slope"),
                 "aspect": terrain.select("aspect").rename("aspect"),
-                "landcover": (ee.ImageCollection("ESA/WorldCover/v200")
-                              .first().select("Map").rename("landcover")),
+                "landcover": (
+                    ee.ImageCollection("ESA/WorldCover/v200")
+                    .first()
+                    .select("Map")
+                    .rename("landcover")
+                ),
             }
             if "dsm_alos" in variables:
                 alos = ee.ImageCollection("JAXA/ALOS/AW3D30/V4_1").filterBounds(region)
                 if int(alos.size().getInfo()) == 0:
                     raise RuntimeError("No ALOS DSM tiles intersect the selected region.")
-                products["dsm_alos"] = alos.map(
-                    lambda tile: tile.select("DSM").updateMask(tile.select("MSK").neq(1))
-                ).mosaic().rename("dsm_alos")
+                products["dsm_alos"] = (
+                    alos.map(lambda tile: tile.select("DSM").updateMask(tile.select("MSK").neq(1)))
+                    .mosaic()
+                    .rename("dsm_alos")
+                )
             worldclim = ee.Image("WORLDCLIM/V1/BIO")
             temperature_scales = {
-                "bio01": 0.1, "bio02": 0.1, "bio04": 0.01,
-                "bio05": 0.1, "bio06": 0.1, "bio07": 0.1,
-                "bio08": 0.1, "bio09": 0.1, "bio10": 0.1,
+                "bio01": 0.1,
+                "bio02": 0.1,
+                "bio04": 0.01,
+                "bio05": 0.1,
+                "bio06": 0.1,
+                "bio07": 0.1,
+                "bio08": 0.1,
+                "bio09": 0.1,
+                "bio10": 0.1,
                 "bio11": 0.1,
             }
             for name in variables:
@@ -113,13 +123,19 @@ class GeeDownloadWorker(QThread):
             optical = {"ndvi", "evi", "ndwi", "nbr"}.intersection(variables)
             if optical:
                 indices, base_count, cloud_count, relaxed = self._sentinel_indices(
-                    ee, region, cfg["start_date"], cfg["end_date"],
-                    cfg["cloud"], cfg["composite"],
+                    ee,
+                    region,
+                    cfg["start_date"],
+                    cfg["end_date"],
+                    cfg["cloud"],
+                    cfg["composite"],
                 )
                 if relaxed:
                     self.progress.emit(
                         0,
-                        tr("No scenes met the cloud-cover limit; using all {n} scenes with pixel-level cloud masking.").format(n=base_count),
+                        tr(
+                            "No scenes met the cloud-cover limit; using all {n} scenes with pixel-level cloud masking."
+                        ).format(n=base_count),
                     )
                 for name in optical:
                     products[name] = indices.select(name)
@@ -133,15 +149,17 @@ class GeeDownloadWorker(QThread):
                     int((index - 1) / total * 100), tr("Preparing {name}...").format(name=name)
                 )
                 image = products[name].clip(region)
-                url = image.getDownloadURL({
-                    "name": name,
-                    "region": region,
-                    # WorldClim BIO outputs are standardized to a 1 km grid,
-                    # independent of the general GEE resolution control.
-                    "scale": (1000 if name.startswith("bio") else cfg["scale"]),
-                    "crs": cfg["crs"],
-                    "format": "GEO_TIFF",
-                })
+                url = image.getDownloadURL(
+                    {
+                        "name": name,
+                        "region": region,
+                        # WorldClim BIO outputs are standardized to a 1 km grid,
+                        # independent of the general GEE resolution control.
+                        "scale": (1000 if name.startswith("bio") else cfg["scale"]),
+                        "crs": cfg["crs"],
+                        "format": "GEO_TIFF",
+                    }
+                )
                 if self._cancelled:
                     self.result.emit(False, paths, "Download cancelled.")
                     return
@@ -150,8 +168,10 @@ class GeeDownloadWorker(QThread):
                 self.progress.emit(
                     int((index - 0.5) / total * 100), tr("Downloading {name}...").format(name=name)
                 )
-                with urllib.request.urlopen(url, timeout=300) as response, \
-                        open(part_path, "wb") as output:
+                with (
+                    urllib.request.urlopen(url, timeout=300) as response,
+                    open(part_path, "wb") as output,
+                ):
                     while True:
                         if self._cancelled:
                             self.result.emit(False, paths, "Download cancelled.")

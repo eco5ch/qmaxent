@@ -23,14 +23,14 @@ class GeeAuthWorker(QThread):
             self.status.emit("Checking saved Earth Engine credentials...")
             try:
                 ee.Initialize(project=self._project_id)
-            except Exception:
+            except Exception as err:
                 if self.isInterruptionRequested():
                     return
                 if not self._interactive:
-                    raise RuntimeError("Saved GEE authentication failed. Request interactive authentication and complete Google login in the browser.")
-                self.status.emit(
-                    "Complete Google authorization in your web browser..."
-                )
+                    raise RuntimeError(
+                        "Saved GEE authentication failed. Request interactive authentication and complete Google login in the browser."
+                    ) from err
+                self.status.emit("Complete Google authorization in your web browser...")
                 ee.Authenticate(auth_mode="localhost")
                 ee.Initialize(project=self._project_id)
 

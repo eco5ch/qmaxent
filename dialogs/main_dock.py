@@ -239,6 +239,7 @@ class QMaxentMainDock(QDockWidget):
         self.tabs.addTab(_scrolled(self._build_priority_tab()), tr("⑤ Survey Site Selection"))
         # Append without shifting the existing analysis tab indices.
         from .gee_tab import GeeTab
+
         self._gee_tab = GeeTab(self._iface, _default_output_dir(), self)
         self.tabs.addTab(_scrolled(self._gee_tab), tr("Environmental Data"))
         vbox.addWidget(self.tabs, stretch=1)
