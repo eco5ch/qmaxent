@@ -63,6 +63,7 @@ REQUIRED_PACKAGES: List[Tuple[str, str]] = [
     ("geopandas", ">=1.0,<2"),
     ("tqdm", ">=4.60,<5"),
     ("openpyxl", ">=3.1,<4"),
+    ("earthengine-api", ">=1.5,<2"),
     # The Maxent engine is pinned to one release so that every QGIS
     # version runs the same model code (see NO_DEPS_PACKAGES).
     ("elapid", "==1.0.3"),
@@ -1358,6 +1359,7 @@ _VERIFY_CODE = {
     "geopandas": "import geopandas; print(geopandas.__version__)",
     "tqdm": "import tqdm; print(tqdm.__version__)",
     "elapid": "import elapid; print(elapid.__version__)",
+    "earthengine-api": "import ee; print(ee.__version__)",
 }
 
 

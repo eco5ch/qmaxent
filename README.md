@@ -209,6 +209,18 @@ accompanying manuscript.
 All participants are expected to follow the
 [Contributor Covenant Code of Conduct](CODE_OF_CONDUCT.md).
 
+## Environmental Data — Google Earth Engine
+
+The Environmental Data tab downloads GeoTIFFs for the current map extent or a
+polygon layer/selection. Enter your own Earth Engine-enabled Google Cloud
+project ID and complete Google authorization in your browser when prompted.
+If the Earth Engine client is missing, use QMaxent Dependencies → Install /
+Update Dependencies. No account or credentials are bundled.
+
+The provided outputs include SRTM DEM, ALOS DSM, slope, aspect, WorldCover,
+Sentinel-2 indices and WorldClim BIO variables. Completed rasters are added to
+the map and the Data tab. Use a small area when testing direct downloads.
+
 ## License
 
 [MIT](LICENSE) — Copyright © 2026 Byeong-Hyeok Yu.
