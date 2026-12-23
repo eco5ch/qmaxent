@@ -54,7 +54,9 @@ class GeeTab(QWidget):
                 layer = QgsRasterLayer(path, name)
                 if layer.isValid():
                     QgsProject.instance().addMapLayer(layer)
-                    self._dock._add_raster_item(name, layer.id(), name == "landcover")
+                    self._dock._add_raster_item(
+                        name, layer.id(), name in {"landcover", "dynamic_world"}
+                    )
                     count += 1
         finally:
             for combo, blocked, selected in states:
@@ -148,9 +150,17 @@ class GeeTab(QWidget):
                 ("slope", "Slope", True),
                 ("aspect", "Aspect", False),
                 ("landcover", "Landcover", True),
+                ("dynamic_world", "Dynamic World", False),
             )
         ):
             cb = QCheckBox(label)
+            if key == "dynamic_world":
+                cb.setToolTip(
+                    tr(
+                        "Most frequent land-cover class (0–8) per pixel during the selected period. Native resolution: 10 m."
+                    )
+                )
+                cb.stateChanged.connect(self._update_gee_optical_controls)
             cb.setChecked(checked)
             cb.stateChanged.connect(self._update_gee_ready_state)
             self._gee_variable_checks[key] = cb
@@ -217,7 +227,7 @@ class GeeTab(QWidget):
         variables_v.addWidget(worldclim_grp)
         v.addWidget(variables_grp)
 
-        optical_settings = QGroupBox(tr("3. Optical Index Period"))
+        optical_settings = QGroupBox(tr("3. Optical Indices / Dynamic World Period"))
         optical_settings_v = QVBoxLayout(optical_settings)
         dates_row = QHBoxLayout()
         dates_row.addWidget(QLabel(tr("Start date:")))
@@ -245,7 +255,10 @@ class GeeTab(QWidget):
         self._gee_composite.addItem(tr("Maximum"), "max")
         self._gee_composite.addItem(tr("Minimum"), "min")
         process_row.addWidget(self._gee_composite, stretch=1)
-        optical_settings_v.addLayout(process_row)
+        self._index_options = QWidget()
+        process_row.setContentsMargins(0, 0, 0, 0)
+        self._index_options.setLayout(process_row)
+        optical_settings_v.addWidget(self._index_options)
         self._gee_optical_settings = optical_settings
         v.addWidget(optical_settings)
 
@@ -491,7 +504,7 @@ class GeeTab(QWidget):
         if not variables or not output_dir:
             return False
         if (
-            set(variables) & {"ndvi", "evi", "ndwi", "nbr"}
+            set(variables) & {"ndvi", "evi", "ndwi", "nbr", "dynamic_world"}
             and self._gee_start_date.date() > self._gee_end_date.date()
         ):
             self._gee_status.setText(tr("Start date must not be after end date."))
@@ -599,7 +612,10 @@ class GeeTab(QWidget):
         enabled = any(
             self._gee_variable_checks[key].isChecked() for key in ("ndvi", "evi", "ndwi", "nbr")
         )
-        self._gee_optical_settings.setEnabled(enabled)
+        self._gee_optical_settings.setEnabled(
+            enabled or self._gee_variable_checks["dynamic_world"].isChecked()
+        )
+        self._index_options.setEnabled(enabled)
         self._update_gee_ready_state()
 
     def _update_gee_ready_state(self, *_args):

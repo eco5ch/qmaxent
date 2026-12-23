@@ -92,6 +92,16 @@ class GeeDownloadWorker(QThread):
                     .rename("landcover")
                 ),
             }
+            if "dynamic_world" in variables:
+                scenes = (
+                    ee.ImageCollection("GOOGLE/DYNAMICWORLD/V1")
+                    .filterBounds(region)
+                    .filterDate(cfg["start_date"], cfg["end_date"])
+                    .select("label")
+                )
+                if not scenes.limit(1).size().getInfo():
+                    raise RuntimeError(tr("No Dynamic World scenes for this area and period."))
+                products["dynamic_world"] = scenes.mode().rename("dynamic_world").toUint8()
             if "dsm_alos" in variables:
                 alos = ee.ImageCollection("JAXA/ALOS/AW3D30/V4_1").filterBounds(region)
                 if int(alos.size().getInfo()) == 0:
@@ -149,6 +159,9 @@ class GeeDownloadWorker(QThread):
                     int((index - 1) / total * 100), tr("Preparing {name}...").format(name=name)
                 )
                 image = products[name].clip(region)
+                if name == "dynamic_world":
+                    # Class zero means water; never fill missing observations with zero.
+                    image = image.unmask(255, False)
                 url = image.getDownloadURL(
                     {
                         "name": name,
@@ -183,6 +196,17 @@ class GeeDownloadWorker(QThread):
                 if self._cancelled:
                     self.result.emit(False, paths, "Download cancelled.")
                     return
+                if name == "dynamic_world":
+                    from osgeo import gdal
+
+                    dataset = gdal.Open(part_path, gdal.GA_Update)
+                    if dataset is None:
+                        raise RuntimeError("Invalid Dynamic World GeoTIFF")
+                    try:
+                        if dataset.GetRasterBand(1).SetNoDataValue(255) != gdal.CE_None:
+                            raise RuntimeError("Cannot set Dynamic World NoData")
+                    finally:
+                        dataset = None
                 # GDAL's PAM statistics must not survive replacement of a TIFF.
                 aux_path = out_path + ".aux.xml"
                 if os.path.isfile(aux_path):
