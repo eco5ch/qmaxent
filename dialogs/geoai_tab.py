@@ -5,16 +5,19 @@ from pathlib import Path
 from qgis.core import QgsApplication, QgsProject, QgsRasterLayer, QgsVectorLayer
 from qgis.gui import QgsMapLayerComboBox
 from qgis.PyQt.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
+    QGroupBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QPlainTextEdit,
     QProgressBar,
     QPushButton,
+    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
@@ -42,6 +45,7 @@ class GeoAITab(QWidget):
         form.addRow(self.hint)
         self.device = QComboBox()
         self.device.addItem(tr("CPU (Default)"), "cpu")
+        self.device.addItem("GPU (NVIDIA CUDA)", "cuda")
         form.addRow("Device", self.device)
         self.input = QLineEdit()
         form.addRow(tr("Input GeoTIFF:"), self._path_row(self.input, self._browse_input))
@@ -55,6 +59,25 @@ class GeoAITab(QWidget):
         self.output = QLineEdit()
         form.addRow(tr("Output file:"), self._path_row(self.output, self._browse_output))
         layout.addLayout(form)
+        self.details = QGroupBox(tr("Advanced settings"))
+        options = QFormLayout(self.details)
+        self.nodata = QSpinBox()
+        self.nodata.setRange(-2147483648, 2147483647)
+        self.nodata.setValue(0)
+        options.addRow(tr("Input NoData value:"), self.nodata)
+        self.patch_size = QSpinBox()
+        self.patch_size.setRange(32, 16384)
+        self.patch_size.setValue(1000)
+        self.overlap = QSpinBox()
+        self.overlap.setRange(0, 999)
+        self.overlap.setValue(300)
+        self.patch_size.valueChanged.connect(lambda n: self.overlap.setMaximum(n - 1))
+        options.addRow(tr("Inference patch size (pixels):"), self.patch_size)
+        options.addRow(tr("Inference overlap size (pixels):"), self.overlap)
+        self.overwrite = QCheckBox(tr("Overwrite existing output"))
+        self.overwrite.setChecked(True)
+        options.addRow(self.overwrite)
+        layout.addWidget(self.details)
         row = QHBoxLayout()
         self.run = QPushButton(tr("Run GeoAI"))
         self.stop = QPushButton(tr("Stop"))
@@ -75,6 +98,7 @@ class GeoAITab(QWidget):
         layout.addWidget(self.log, 1)
 
         self.model.currentIndexChanged.connect(self._model_changed)
+        self.device.currentIndexChanged.connect(lambda _: self.refresh())
         self._model_changed()
         self.refresh()
 
@@ -100,6 +124,10 @@ class GeoAITab(QWidget):
             )
         )
         self.score.setEnabled(not water)
+        self.details.setVisible(water)
+        self.device.setEnabled(water)
+        if not water:
+            self.device.setCurrentIndex(0)
         self.output.setText(
             str(self._directory / ("water_mask.tif" if water else "tree_crowns.gpkg"))
         )
@@ -130,10 +158,17 @@ class GeoAITab(QWidget):
             self.stop.setEnabled(False)
             return
 
-        state = geoai_status()
+        device = self.device.currentData()
+        state = geoai_status(device)
         self.setup_state.setText(
-            tr("GeoAI ready (Windows x64 / CPU).")
+            (
+                tr("GPU runtime ready.")
+                if device == "cuda"
+                else tr("GeoAI ready (Windows x64 / CPU).")
+            )
             if state["ready"]
+            else tr("Install GPU (NVIDIA CUDA) from QMaxent Dependencies.")
+            if device == "cuda" and state["supported"]
             else tr("GeoAI is not installed. Install it from QMaxent Dependencies.")
             if state["supported"]
             else tr("GeoAI installation is currently available on Windows x64 only.")
@@ -196,7 +231,7 @@ class GeoAITab(QWidget):
     def _config(self, model, input, output, bands, score):
         if model not in ("omniwatermask", "deepforest"):
             raise ValueError(tr("Select OmniWaterMask or DeepForest."))
-        if not geoai_status()["ready"]:
+        if not geoai_status(self.device.currentData())["ready"]:
             raise ValueError(tr("Install GeoAI from QMaxent Dependencies first."))
         if (
             not isinstance(input, str)
@@ -213,8 +248,17 @@ class GeoAITab(QWidget):
             raise ValueError(tr("Output must be .tif for OmniWaterMask or .gpkg for DeepForest."))
         if not destination.parent.is_dir():
             raise ValueError(tr("The output folder must already exist."))
-        if destination.exists():
+        overwrite = water and self.overwrite.isChecked()
+        if source == destination or (destination.exists() and source.samefile(destination)):
+            raise ValueError(tr("Input and output must differ."))
+        if destination.exists() and not overwrite:
             raise ValueError(tr("Output file already exists."))
+        if destination.exists() and any(
+            Path(layer.source().split("|")[0]).resolve() == destination
+            for layer in QgsProject.instance().mapLayers().values()
+            if layer.providerType() == "gdal" and Path(layer.source().split("|")[0]).is_absolute()
+        ):
+            raise ValueError(tr("Remove the existing output layer from QGIS first."))
         count = 4 if water else 3
         if bands is None:
             bands = list(range(1, count + 1))
@@ -234,6 +278,14 @@ class GeoAITab(QWidget):
             bands=list(bands),
             score=float(score),
         )
+        if water:
+            config.update(
+                device=self.device.currentData(),
+                no_data_value=self.nodata.value(),
+                inference_patch_size=self.patch_size.value(),
+                inference_overlap_size=self.overlap.value(),
+                overwrite=overwrite,
+            )
         return config
 
     def _load_geoai_result(self, path, model):

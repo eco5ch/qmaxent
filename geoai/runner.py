@@ -50,17 +50,28 @@ def inspect(src, config):
 
 
 def water(config, work, models):
+    device = config.get("device", "cpu")
+    if device == "cuda" and not torch.cuda.is_available():
+        raise RuntimeError("CUDA is unavailable. Check the NVIDIA driver or select CPU.")
+    patch = config.get("inference_patch_size", 1000)
+    overlap = config.get("inference_overlap_size", 300)
+    if not 0 <= overlap < patch:
+        raise ValueError("Overlap must be smaller than patch size.")
+    nodata = config.get("no_data_value", 0)
     progress(15, "OmniWaterMask: loading weights and obtaining water reference data…")
     paths = make_water_mask(
         scene_paths=[Path(config["input"])],
         band_order=config["bands"],
-        inference_device="cpu",
+        inference_device=device,
+        inference_patch_size=patch,
+        inference_overlap_size=overlap,
+        no_data_value=nodata,
         mosaic_device="cpu",
         batch_size=1,
         output_dir=work,
         cache_dir=models / "owm-vectors",
         destination_model_dir=models / "omniwatermask",
-        overwrite=False,
+        overwrite=config.get("overwrite", True),
     )
     if not paths or len(paths) != 1:
         raise RuntimeError(
@@ -77,6 +88,10 @@ def water(config, work, models):
             raise RuntimeError("Water mask is not aligned to the source grid.")
         values = mask.read(1)
         valid = (src.dataset_mask() != 0) & np.isin(values, [0, 1])
+        missing = np.ones(src.shape, dtype=bool)
+        for band in config["bands"]:
+            missing &= src.read(band) == nodata
+        valid &= ~missing
         # Zero is a valid non-water class, not NoData.
         if mask.nodata not in (0, 1):
             valid &= mask.read_masks(1) != 0
@@ -177,8 +192,13 @@ def trees(config, work):
 
 
 def main():
-    if sys.argv[1:] == ["--check"]:
-        assert torch.version.cuda is None, "Expected CPU-only PyTorch"
+    if sys.argv[1:] in (["--check"], ["--check-cuda"]):
+        if sys.argv[1] == "--check-cuda":
+            if not torch.cuda.is_available():
+                raise RuntimeError("CUDA unavailable. Check your NVIDIA driver.")
+            torch.ones(1, device="cuda").sum().item()
+        else:
+            assert torch.version.cuda is None, "Expected CPU-only PyTorch"
         assert callable(make_water_mask) and callable(forest.deepforest.predict_tile)
         print(
             f"GeoAI ready: torch {torch.__version__}, OmniWaterMask {version('omniwatermask')}, DeepForest {version('deepforest')}",

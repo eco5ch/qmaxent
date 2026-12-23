@@ -16,6 +16,16 @@ Translation policy:
 """
 
 STRINGS: dict[str, str] = {
+    "Advanced settings": "세부설정",
+    "Input NoData value:": "입력 NoData 값:",
+    "Inference patch size (pixels):": "추론 패치 크기 (픽셀):",
+    "Inference overlap size (pixels):": "추론 중첩 크기 (픽셀):",
+    "Overwrite existing output": "기존 출력 파일 덮어쓰기",
+    "GPU runtime ready.": "GPU 실행 환경 준비 완료",
+    "Install GPU (NVIDIA CUDA) from QMaxent Dependencies.": "QMaxent 의존성 창에서 GPU (NVIDIA CUDA)를 설치하세요.",
+    "Input and output must differ.": "입력과 출력 파일은 서로 달라야 합니다.",
+    "Remove the existing output layer from QGIS first.": "먼저 QGIS에서 기존 출력 레이어를 제거하세요.",
+    "Download a private Python runtime for the selected device? Internet and several GB of free disk space are recommended. Your QGIS Python environment will not be modified.": "선택한 장치용 Python 환경을 별도로 설치할까요? 인터넷 연결과 수 GB 이상의 여유 공간이 필요합니다. QGIS Python 환경은 변경하지 않습니다.",
     "Install GeoAI": "GeoAI 설치",
     "GeoAI (optional)": "GeoAI (선택 설치)",
     "GeoAI is not installed.": "GeoAI가 설치되지 않았습니다.",

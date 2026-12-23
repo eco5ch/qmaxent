@@ -5,6 +5,7 @@ import sys
 from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtGui import QFont
 from qgis.PyQt.QtWidgets import (
+    QComboBox,
     QDockWidget,
     QGroupBox,
     QHBoxLayout,
@@ -158,6 +159,11 @@ class SetupDockWidget(QDockWidget):
         )
         note.setWordWrap(True)
         geoai_layout.addWidget(note)
+        self.geo_device = QComboBox()
+        self.geo_device.addItem(tr("CPU (Default)"), "cpu")
+        self.geo_device.addItem("GPU (NVIDIA CUDA 12.8)", "cuda")
+        geoai_layout.addWidget(self.geo_device)
+        self.geo_device.currentIndexChanged.connect(lambda _: self.refresh_geoai())
         self.geoai_status = QLabel()
         self.geoai_status.setWordWrap(True)
         self.geoai_status.setTextFormat(Qt.PlainText)
@@ -192,6 +198,7 @@ class SetupDockWidget(QDockWidget):
         running = job is not None and job["state"] in ("running", "cancelling")
         self._geoai_job_id = job["job_id"] if running else None
         self.geoai_progress.setVisible(running)
+        self.geo_device.setEnabled(not running)
         self.geoai_progress.setValue(job["progress"] if job else 0)
         self.geoai_cancel_btn.setVisible(running)
         self.geoai_cancel_btn.setEnabled(running and job["state"] != "cancelling")
@@ -199,9 +206,13 @@ class SetupDockWidget(QDockWidget):
             self.geoai_status.setText(tr(job["message"]))
             self.geoai_install_btn.setEnabled(False)
         else:
-            status = geoai_status()
+            status = geoai_status(self.geo_device.currentData())
             message = (
-                tr("GeoAI ready (Windows x64 / CPU).")
+                (
+                    tr("GPU runtime ready.")
+                    if status["device"] == "cuda"
+                    else tr("GeoAI ready (Windows x64 / CPU).")
+                )
                 if status["ready"]
                 else tr("GeoAI is not installed.")
                 if status["supported"]
@@ -224,7 +235,7 @@ class SetupDockWidget(QDockWidget):
                 self,
                 tr("Install GeoAI"),
                 tr(
-                    "Download a private Python runtime and both CPU model packages? "
+                    "Download a private Python runtime for the selected device? "
                     "Internet and several GB of free disk space are recommended. "
                     "Your QGIS Python environment will not be modified."
                 ),
@@ -238,7 +249,9 @@ class SetupDockWidget(QDockWidget):
 
                 from ..workers.geoai_worker import GeoAIWorker
 
-                self._geo_worker = GeoAIWorker({"install": True})
+                self._geo_worker = GeoAIWorker(
+                    {"install": True, "device": self.geo_device.currentData()}
+                )
                 self._geo_worker.setParent(QgsApplication.instance())
                 self._geo_worker.progress.connect(self._geo_progress)
                 self._geo_worker.result.connect(self._geo_done)

@@ -22,19 +22,46 @@ UV_SHA256 = "0cdc5b38fe5a8168ed6a25814f5ba43c21d313dd3187314fccb37b7cec46e021"
 UV_ARCHIVE = "uv-x86_64-pc-windows-msvc.zip"
 
 
-def geoai_status():
+def _packages(device):
+    if device == "cpu":
+        return LOCK.read_bytes()
+    if device != "cuda":
+        raise ValueError("Unknown GeoAI device")
+    lines = LOCK.read_text(encoding="utf8").splitlines()
+    for package, version, digest in (
+        ("torch", "2.10.0", "fbde8f6a9ec8c76979a0d14df21c10b9e5cab6f0d106a73ca73e2179bc597cae"),
+        (
+            "torchvision",
+            "0.25.0",
+            "068e519838b4a8b32a09521244b170edd8c2ac9eeb6538b7bf492cd70e57ebf5",
+        ),
+    ):
+        idx = next(i for i, line in enumerate(lines) if line.startswith(package + " @ "))
+        lines[idx] = (
+            f"{package} @ https://download-r2.pytorch.org/whl/cu128/{package}-{version}%2Bcu128-cp312-cp312-win_amd64.whl "
+            + chr(92)
+        )
+        lines[idx + 1] = "    --hash=sha256:" + digest
+    return ("\n".join(lines) + "\n").encode()
+
+
+def geoai_status(device="cpu"):
     supported = os.name == "nt" and platform.machine().lower() in ("amd64", "x86_64")
     ready = False
     python = None
     if supported:
         try:
-            marker = json.loads((ROOT / "ready.json").read_text(encoding="utf-8"))
+            marker = json.loads(
+                (ROOT / ("cuda.json" if device == "cuda" else "ready.json")).read_text(
+                    encoding="utf-8"
+                )
+            )
             environment = (ROOT / marker["environment"]).resolve()
             exe = environment / "Scripts" / "python.exe"
             ready = (
                 environment.parent == ROOT.resolve()
                 and exe.is_file()
-                and marker["lock_sha256"] == hashlib.sha256(LOCK.read_bytes()).hexdigest()
+                and marker["lock_sha256"] == hashlib.sha256(_packages(device)).hexdigest()
                 and marker["python_version"] == PYTHON_VERSION
             )
             python = str(exe) if ready else None
@@ -45,7 +72,7 @@ def geoai_status():
         ready=ready,
         python=python,
         directory=str(ROOT),
-        device="cpu",
+        device=device,
         python_version=PYTHON_VERSION,
     )
 
@@ -163,7 +190,9 @@ class GeoAIWorker(QThread):
                 process.waitForFinished(5000)
 
     def _install(self):
-        status = geoai_status()
+        device = self.config.get("device", "cpu")
+        cuda = device == "cuda"
+        status = geoai_status(device)
         if not status["supported"]:
             raise RuntimeError("This GeoAI installer supports Windows x64 only.")
         if status["ready"]:
@@ -197,9 +226,9 @@ class GeoAIWorker(QThread):
                     uv, ["venv", "--managed-python", "--python", PYTHON_VERSION, env_path]
                 )
                 python = env_path / "Scripts" / "python.exe"
-                self.progress.emit(
-                    35, "Installing locked CPU packages (this may take several minutes)…"
-                )
+                self.progress.emit(35, f"Installing {device.upper()} packages…")
+                requirements = Path(directory) / "requirements.txt"
+                requirements.write_bytes(_packages(device))
                 self._command(
                     uv,
                     [
@@ -216,11 +245,21 @@ class GeoAIWorker(QThread):
                         "--require-hashes",
                         "--default-index",
                         "https://pypi.org/simple",
-                        LOCK,
+                        requirements,
                     ],
                 )
                 self.progress.emit(90, "Checking both models in the isolated Python process…")
-                self._command(python, ["-I", "-X", "utf8", "-u", ENGINE / "runner.py", "--check"])
+                self._command(
+                    python,
+                    [
+                        "-I",
+                        "-X",
+                        "utf8",
+                        "-u",
+                        ENGINE / "runner.py",
+                        "--check-cuda" if cuda else "--check",
+                    ],
+                )
                 self._check()
                 marker = Path(directory) / "ready.json"
                 marker.write_text(
@@ -228,21 +267,21 @@ class GeoAIWorker(QThread):
                         dict(
                             environment=env_path.name,
                             python_version=PYTHON_VERSION,
-                            lock_sha256=hashlib.sha256(LOCK.read_bytes()).hexdigest(),
+                            lock_sha256=hashlib.sha256(requirements.read_bytes()).hexdigest(),
                         )
                     ),
                     encoding="utf-8",
                 )
-                os.replace(marker, ROOT / "ready.json")
+                os.replace(marker, ROOT / ("cuda.json" if cuda else "ready.json"))
             except Exception:
                 # Only remove the fresh staging directory we own, not the active environment.
                 if env_path.parent == ROOT.resolve() and env_path.name.startswith("env-"):
                     shutil.rmtree(env_path, ignore_errors=True)
                 raise
-        return geoai_status()
+        return geoai_status(device)
 
     def _infer(self):
-        python = geoai_status()["python"]
+        python = geoai_status(self.config.get("device", "cpu"))["python"]
         if not python:
             raise RuntimeError("Install GeoAI first.")
         with tempfile.TemporaryDirectory(prefix="inference-", dir=ROOT) as directory:
@@ -255,7 +294,7 @@ class GeoAIWorker(QThread):
             self._check()
             result = json.loads((Path(directory) / "result.json").read_text(encoding="utf-8"))
             output = Path(self.config["output"])
-            # Move from a staging file on the same volume, without overwriting.
+            # Publish only after inference and copying have succeeded.
             staged = Path(directory) / ("output" + output.suffix.lower())
             with tempfile.NamedTemporaryFile(
                 prefix=".qmaxent-", suffix=output.suffix, dir=output.parent, delete=False
@@ -270,7 +309,12 @@ class GeoAIWorker(QThread):
                             break
                         destination.write(chunk)
                 self._check()
-                pending.rename(output)  # Windows rename rejects an existing destination.
+                if self.config["model"] == "omniwatermask" and self.config.get("overwrite", True):
+                    if output.resolve() == Path(self.config["input"]).resolve():
+                        raise ValueError("Input and output must differ.")
+                    pending.replace(output)
+                else:
+                    pending.rename(output)  # Windows rejects an existing destination.
             finally:
                 pending.unlink(missing_ok=True)
             result["path"] = str(output)
