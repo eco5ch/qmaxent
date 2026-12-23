@@ -9,6 +9,7 @@ from qgis.PyQt.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QMessageBox,
     QProgressBar,
     QPushButton,
     QScrollArea,
@@ -147,6 +148,33 @@ class SetupDockWidget(QDockWidget):
         self.progress_label.setWordWrap(True)
         self.progress_label.hide()
         layout.addWidget(self.progress_label)
+        geoai = QGroupBox(tr("GeoAI (optional)"))
+        geoai_layout = QVBoxLayout(geoai)
+        note = QLabel(
+            tr(
+                "Install a separate Python runtime for OmniWaterMask and DeepForest. "
+                "GeoAI is independent of the basic QMaxent dependencies."
+            )
+        )
+        note.setWordWrap(True)
+        geoai_layout.addWidget(note)
+        self.geoai_status = QLabel()
+        self.geoai_status.setWordWrap(True)
+        self.geoai_status.setTextFormat(Qt.PlainText)
+        geoai_layout.addWidget(self.geoai_status)
+        self.geoai_progress = QProgressBar()
+        geoai_layout.addWidget(self.geoai_progress)
+        geoai_buttons = QHBoxLayout()
+        self.geoai_install_btn = QPushButton(tr("Install GeoAI"))
+        self.geoai_install_btn.clicked.connect(self._start_geoai_install)
+        geoai_buttons.addWidget(self.geoai_install_btn)
+        self.geoai_cancel_btn = QPushButton(tr("Cancel"))
+        self.geoai_cancel_btn.clicked.connect(self._cancel_geoai_install)
+        geoai_buttons.addWidget(self.geoai_cancel_btn)
+        geoai_layout.addLayout(geoai_buttons)
+        layout.addWidget(geoai)
+        self._geo_worker = None
+        self.refresh_geoai()
 
         layout.addStretch()
         # Scrollable, so the dock never needs more height than the screen
@@ -157,6 +185,90 @@ class SetupDockWidget(QDockWidget):
         scroll.setFrameShape(QScrollArea.NoFrame)
         scroll.setWidget(container)
         self.setWidget(scroll)
+
+    def refresh_geoai(self, job=None):
+        from ..workers.geoai_worker import geoai_status
+
+        running = job is not None and job["state"] in ("running", "cancelling")
+        self._geoai_job_id = job["job_id"] if running else None
+        self.geoai_progress.setVisible(running)
+        self.geoai_progress.setValue(job["progress"] if job else 0)
+        self.geoai_cancel_btn.setVisible(running)
+        self.geoai_cancel_btn.setEnabled(running and job["state"] != "cancelling")
+        if running:
+            self.geoai_status.setText(tr(job["message"]))
+            self.geoai_install_btn.setEnabled(False)
+        else:
+            status = geoai_status()
+            message = (
+                tr("GeoAI ready (Windows x64 / CPU).")
+                if status["ready"]
+                else tr("GeoAI is not installed.")
+                if status["supported"]
+                else tr("GeoAI installation is currently available on Windows x64 only.")
+            )
+            if job and job["state"] in ("cancelled", "failed"):
+                message = f"{message}\n{tr(job['message'])}"
+            self.geoai_status.setText(message)
+            self.geoai_install_btn.setEnabled(
+                status["supported"] and not status["ready"] and self._worker is None
+            )
+        if running:
+            self.install_btn.setEnabled(False)
+            self.remove_btn.setEnabled(False)
+
+    def _start_geoai_install(self):
+
+        if (
+            QMessageBox.question(
+                self,
+                tr("Install GeoAI"),
+                tr(
+                    "Download a private Python runtime and both CPU model packages? "
+                    "Internet and several GB of free disk space are recommended. "
+                    "Your QGIS Python environment will not be modified."
+                ),
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No,
+            )
+            == QMessageBox.Yes
+        ):
+            try:
+                from qgis.core import QgsApplication
+
+                from ..workers.geoai_worker import GeoAIWorker
+
+                self._geo_worker = GeoAIWorker({"install": True})
+                self._geo_worker.setParent(QgsApplication.instance())
+                self._geo_worker.progress.connect(self._geo_progress)
+                self._geo_worker.result.connect(self._geo_done)
+                self._geo_worker.finished.connect(self._geo_worker.deleteLater)
+                self._geo_progress(0, "Starting installation...")
+                self._geo_worker.start()
+            except Exception as exc:
+                self._geo_done(False, str(exc), {})
+
+    def _geo_progress(self, n, msg):
+        self.refresh_geoai(dict(job_id=True, state="running", message=msg, progress=n))
+
+    def _cancel_geoai_install(self):
+        if self._geo_worker:
+            self._geo_worker.cancel()
+            self.geoai_cancel_btn.setEnabled(False)
+
+    def _geo_done(self, ok, msg, result):
+        from qgis.core import QgsApplication
+
+        from .geoai_tab import GeoAITab
+
+        self._geo_worker = None
+        self.install_btn.setEnabled(True)
+        self.remove_btn.setEnabled(True)
+        self._refresh_status()
+        self.refresh_geoai(None if ok else dict(state="failed", message=msg, progress=0))
+        for widget in QgsApplication.allWidgets():
+            if isinstance(widget, GeoAITab):
+                widget.refresh()
 
     @staticmethod
     def _read_plugin_version() -> str:
@@ -305,6 +417,7 @@ class SetupDockWidget(QDockWidget):
         from ..workers.deps_install_worker import DepsInstallWorker
 
         self.install_btn.hide()
+        self.geoai_install_btn.setEnabled(False)
         self.remove_btn.hide()
         self.cancel_btn.show()
         self.progress_bar.setValue(0)
@@ -350,6 +463,7 @@ class SetupDockWidget(QDockWidget):
             self.status_label.setText(f"✗ {message}")
             self.status_label.setStyleSheet("color: #cc0000;")
         self._worker = None
+        self.refresh_geoai()
 
     def _remove_venv(self):
         from qgis.PyQt.QtWidgets import QMessageBox

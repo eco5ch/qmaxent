@@ -150,6 +150,7 @@ class QMaxentMainDock(QDockWidget):
     def shutdown(self):
         """Disconnect project signals; called by the plugin on unload."""
         self._gee_tab.shutdown()
+        self._environment.shutdown()
         try:
             QgsProject.instance().layersWillBeRemoved.disconnect(self._on_project_layers_removed)
         except (TypeError, RuntimeError):
@@ -238,10 +239,12 @@ class QMaxentMainDock(QDockWidget):
         self.tabs.addTab(_scrolled(self._build_results_tab()), tr("④ Results"))
         self.tabs.addTab(_scrolled(self._build_priority_tab()), tr("⑤ Survey Site Selection"))
         # Append without shifting the existing analysis tab indices.
+        from .environment import EnvironmentTabs
         from .gee_tab import GeeTab
 
         self._gee_tab = GeeTab(self._iface, _default_output_dir(), self)
-        self.tabs.addTab(_scrolled(self._gee_tab), tr("Environmental Data"))
+        self._environment = EnvironmentTabs(self, self._iface, _default_output_dir(), self._gee_tab)
+        self.tabs.addTab(_scrolled(self._environment), tr("Environmental Data"))
         vbox.addWidget(self.tabs, stretch=1)
 
         bot = QHBoxLayout()
