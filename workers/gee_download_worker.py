@@ -8,6 +8,19 @@ from qgis.PyQt.QtCore import QThread, pyqtSignal
 
 from ..i18n import tr
 
+OPTICAL_SOURCES = {
+    "Sentinel-2": "COPERNICUS/S2_SR_HARMONIZED",
+    "Landsat-8": "LANDSAT/LC08/C02/T1_L2",
+    "Landsat-9": "LANDSAT/LC09/C02/T1_L2",
+}
+INDICES = {"ndvi", "ndwi", "nbr", "evi"}
+
+
+def output_filename(name, sensor):
+    if name in INDICES:
+        return f"{name}_{sensor.lower().replace('-', '')}.tif"
+    return f"{name}.tif"
+
 
 class GeeDownloadWorker(QThread):
     """Build selected EE products and download one GeoTIFF per variable."""
@@ -24,16 +37,39 @@ class GeeDownloadWorker(QThread):
         self._cancelled = True
 
     @staticmethod
-    def _sentinel_indices(ee, region, start, end, cloud, composite):
+    def _optical_indices(ee, region, start, end, cloud, composite, sensor):
+        landsat = sensor != "Sentinel-2"
+
         def mask_clouds(image):
+            if landsat:
+                # Exclude fill, dilated cloud, cirrus, cloud, shadow and snow.
+                clear = image.select("QA_PIXEL").bitwiseAnd(63).eq(0)
+                clear = clear.And(image.select("QA_RADSAT").eq(0))
+                return (
+                    image.select(
+                        ["SR_B2", "SR_B3", "SR_B4", "SR_B5", "SR_B7"],
+                        ["B2", "B3", "B4", "B8", "B12"],
+                    )
+                    .updateMask(clear)
+                    .multiply(0.0000275)
+                    .subtract(0.2)
+                )
             scl = image.select("SCL")
             mask = scl.neq(3).And(scl.neq(8)).And(scl.neq(9)).And(scl.neq(10)).And(scl.neq(11))
             return image.updateMask(mask).divide(10000).copyProperties(image, ["system:time_start"])
 
         def add_indices(image):
-            ndvi = image.normalizedDifference(["B8", "B4"]).rename("ndvi")
-            ndwi = image.normalizedDifference(["B3", "B8"]).rename("ndwi")
-            nbr = image.normalizedDifference(["B8", "B12"]).rename("nbr")
+            def difference(a, b):
+                if not landsat:
+                    return image.normalizedDifference([a, b])
+                # normalizedDifference masks negative corrected reflectance.
+                x, y = image.select(a), image.select(b)
+                total = x.add(y)
+                return x.subtract(y).divide(total).updateMask(total.neq(0))
+
+            ndvi = difference("B8", "B4").rename("ndvi")
+            ndwi = difference("B3", "B8").rename("ndwi")
+            nbr = difference("B8", "B12").rename("nbr")
             evi = image.expression(
                 "2.5 * ((nir - red) / (nir + 6 * red - 7.5 * blue + 1))",
                 {"nir": image.select("B8"), "red": image.select("B4"), "blue": image.select("B2")},
@@ -41,18 +77,17 @@ class GeeDownloadWorker(QThread):
             return ndvi.addBands(evi).addBands(ndwi).addBands(nbr)
 
         base_collection = (
-            ee.ImageCollection("COPERNICUS/S2_SR_HARMONIZED")
-            .filterBounds(region)
-            .filterDate(start, end)
+            ee.ImageCollection(OPTICAL_SOURCES[sensor]).filterBounds(region).filterDate(start, end)
         )
         base_count = int(base_collection.size().getInfo())
         if base_count == 0:
             raise RuntimeError(
                 tr(
-                    "No Sentinel-2 images intersect the selected area from {start} to {end}."
-                ).format(start=start, end=end)
+                    "No {sensor} images intersect the selected area from {start} to {end} (exclusive)."
+                ).format(sensor=sensor, start=start, end=end)
             )
-        cloud_collection = base_collection.filter(ee.Filter.lte("CLOUDY_PIXEL_PERCENTAGE", cloud))
+        field = "CLOUD_COVER" if landsat else "CLOUDY_PIXEL_PERCENTAGE"
+        cloud_collection = base_collection.filter(ee.Filter.lte(field, cloud))
         cloud_count = int(cloud_collection.size().getInfo())
         relaxed = cloud_count == 0
         source_collection = base_collection if relaxed else cloud_collection
@@ -130,15 +165,17 @@ class GeeDownloadWorker(QThread):
                     if name in temperature_scales:
                         image = image.multiply(temperature_scales[name])
                     products[name] = image.rename(name)
-            optical = {"ndvi", "evi", "ndwi", "nbr"}.intersection(variables)
+            sensor = cfg.get("sensor", "Sentinel-2")
+            optical = INDICES.intersection(variables)
             if optical:
-                indices, base_count, cloud_count, relaxed = self._sentinel_indices(
+                indices, base_count, cloud_count, relaxed = self._optical_indices(
                     ee,
                     region,
                     cfg["start_date"],
                     cfg["end_date"],
                     cfg["cloud"],
                     cfg["composite"],
+                    sensor,
                 )
                 if relaxed:
                     self.progress.emit(
@@ -155,8 +192,9 @@ class GeeDownloadWorker(QThread):
                 if self._cancelled:
                     self.result.emit(False, paths, "Download cancelled.")
                     return
+                label = f"{sensor} {name.upper()}" if name in optical else name
                 self.progress.emit(
-                    int((index - 1) / total * 100), tr("Preparing {name}...").format(name=name)
+                    int((index - 1) / total * 100), tr("Preparing {name}...").format(name=label)
                 )
                 image = products[name].clip(region)
                 if name == "dynamic_world":
@@ -176,10 +214,10 @@ class GeeDownloadWorker(QThread):
                 if self._cancelled:
                     self.result.emit(False, paths, "Download cancelled.")
                     return
-                out_path = os.path.join(cfg["output_dir"], f"{name}.tif")
+                out_path = os.path.join(cfg["output_dir"], output_filename(name, sensor))
                 part_path = out_path + ".part"
                 self.progress.emit(
-                    int((index - 0.5) / total * 100), tr("Downloading {name}...").format(name=name)
+                    int((index - 0.5) / total * 100), tr("Downloading {name}...").format(name=label)
                 )
                 with (
                     urllib.request.urlopen(url, timeout=300) as response,

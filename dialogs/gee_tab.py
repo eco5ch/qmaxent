@@ -167,8 +167,20 @@ class GeeTab(QWidget):
             terrain_v.addWidget(cb, index // 2, index % 2)
         variables_v.addWidget(terrain_grp)
 
+        from ..workers.gee_download_worker import OPTICAL_SOURCES
+
         optical_grp = QGroupBox(tr("Optical Indices"))
         optical_v = QGridLayout(optical_grp)
+        self._gee_sensor = QComboBox()
+        for sensor in OPTICAL_SOURCES:
+            self._gee_sensor.addItem(sensor, sensor)
+        self._gee_sensor.setCurrentText("Sentinel-2")
+        self._gee_sensor.currentTextChanged.connect(
+            lambda name: self._gee_sensor.setToolTip(OPTICAL_SOURCES[name])
+        )
+        self._gee_sensor.setToolTip(OPTICAL_SOURCES["Sentinel-2"])
+        optical_v.addWidget(QLabel(tr("Satellite:")), 0, 0)
+        optical_v.addWidget(self._gee_sensor, 0, 1, 1, 3)
         for index, (key, label, checked) in enumerate(
             (
                 ("ndvi", "NDVI", True),
@@ -181,7 +193,7 @@ class GeeTab(QWidget):
             cb.setChecked(checked)
             cb.stateChanged.connect(self._update_gee_optical_controls)
             self._gee_variable_checks[key] = cb
-            optical_v.addWidget(cb, index // 4, index % 4)
+            optical_v.addWidget(cb, 1 + index // 4, index % 4)
         variables_v.addWidget(optical_grp)
 
         worldclim_grp = QGroupBox(tr("WorldClim BIO Variables V1"))
@@ -496,10 +508,13 @@ class GeeTab(QWidget):
             name for name, checkbox in self._gee_variable_checks.items() if checkbox.isChecked()
         ]
         output_dir = self._gee_output_dir.text().strip()
+        from ..workers.gee_download_worker import output_filename
+
+        sensor = self._gee_sensor.currentData()
         existing = [
-            os.path.join(output_dir, f"{name}.tif")
+            os.path.join(output_dir, output_filename(name, sensor))
             for name in variables
-            if os.path.exists(os.path.join(output_dir, f"{name}.tif"))
+            if os.path.exists(os.path.join(output_dir, output_filename(name, sensor)))
         ]
         if not variables or not output_dir:
             return False
@@ -536,6 +551,7 @@ class GeeTab(QWidget):
             "project_id": self._gee_project_edit.text().strip(),
             "region_geojson": region_geojson,
             "variables": variables,
+            "sensor": sensor,
             "start_date": self._gee_start_date.date().toString("yyyy-MM-dd"),
             "end_date": self._gee_end_date.date().addDays(1).toString("yyyy-MM-dd"),
             "cloud": self._gee_cloud_spin.value(),

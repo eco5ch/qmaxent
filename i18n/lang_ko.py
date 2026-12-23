@@ -168,6 +168,8 @@ STRINGS: dict[str, str] = {
     "2. Environmental Variables": "2. 환경변수 선택",
     "Terrain and Land Cover": "지형 및 토지피복",
     "Optical Indices": "광학지수",
+    "Satellite:": "위성영상:",
+    "No {sensor} images intersect the selected area from {start} to {end} (exclusive).": "선택 영역에 {start} 이상 {end} 미만 기간의 {sensor} 영상이 없습니다.",
     "WorldClim BIO Variables V1": "WorldClim BIO Variables V1",
     "WorldClim V1 BIO: 1960–1990 climate normals, native pixel size about 927.67 m. Downloads are fixed to 1,000 m resolution.": "WorldClim V1 BIO는 1960–1990 기후 평년값이며 원본 픽셀 크기는 약 927.67m입니다. 다운로드 해상도는 1,000m로 고정됩니다.",
     "3. Optical Index Period": "3. 광학지수 기간",
